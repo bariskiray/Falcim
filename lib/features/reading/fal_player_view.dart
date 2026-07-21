@@ -1,0 +1,344 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_animate/flutter_animate.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:just_audio/just_audio.dart';
+
+import '../../core/models/falci.dart';
+import '../../core/models/fortune.dart';
+import '../../core/repositories.dart';
+import '../../core/theme.dart';
+import '../../shared/widgets.dart';
+import 'question_sheet.dart';
+
+/// Hazır falın sesli oynatıcısı: senkron altyazı, bölümler, semboller.
+class FalPlayerView extends ConsumerStatefulWidget {
+  const FalPlayerView({super.key, required this.fortune, this.falci});
+
+  final Fortune fortune;
+  final Falci? falci;
+
+  @override
+  ConsumerState<FalPlayerView> createState() => _FalPlayerViewState();
+}
+
+class _FalPlayerViewState extends ConsumerState<FalPlayerView> {
+  final _player = AudioPlayer();
+  StreamSubscription<Duration>? _posSub;
+  bool _loading = true;
+  bool _loadFailed = false;
+  int _activeSentence = -1;
+  Duration _position = Duration.zero;
+  Duration _duration = Duration.zero;
+
+  Fortune get fortune => widget.fortune;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAudio();
+  }
+
+  Future<void> _loadAudio() async {
+    if (fortune.audioPath == null) {
+      setState(() {
+        _loading = false;
+        _loadFailed = true;
+      });
+      return;
+    }
+    try {
+      final url = await ref
+          .read(fortuneRepositoryProvider)
+          .signedAudioUrl(fortune.audioPath!);
+      final duration = await _player.setUrl(url);
+      _posSub = _player.positionStream.listen(_onPosition);
+      setState(() {
+        _loading = false;
+        _duration = duration ?? Duration.zero;
+      });
+      unawaited(_player.play()); // fal hazır — falcı konuşmaya başlasın
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _loadFailed = true;
+        });
+      }
+    }
+  }
+
+  void _onPosition(Duration pos) {
+    final secs = pos.inMilliseconds / 1000.0;
+    var idx = -1;
+    for (var i = 0; i < fortune.sentences.length; i++) {
+      if (secs >= fortune.sentences[i].start) {
+        idx = i;
+      } else {
+        break;
+      }
+    }
+    if (idx != _activeSentence || pos != _position) {
+      setState(() {
+        _activeSentence = idx;
+        _position = pos;
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _posSub?.cancel();
+    _player.dispose();
+    super.dispose();
+  }
+
+  String _fmt(Duration d) =>
+      '${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}';
+
+  @override
+  Widget build(BuildContext context) {
+    final falci = widget.falci;
+    final hasAudio = !_loadFailed && fortune.audioPath != null;
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+      children: [
+        if (falci != null)
+          Row(
+            children: [
+              FalciAvatar(falci: falci, size: 52),
+              const SizedBox(width: 12),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(falci.name,
+                      style: Theme.of(context).textTheme.titleLarge),
+                  Text(falci.title,
+                      style: Theme.of(context).textTheme.bodySmall),
+                ],
+              ),
+              const Spacer(),
+              if (fortune.wasFree)
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: FalcimColors.surfaceHigh,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text('Günün falı 🎁',
+                      style: Theme.of(context).textTheme.bodySmall),
+                ),
+            ],
+          ),
+        const SizedBox(height: 20),
+
+        // ---- Altyazı sahnesi ----
+        if (_loading)
+          const SizedBox(
+              height: 160, child: Center(child: CircularProgressIndicator()))
+        else if (hasAudio) ...[
+          Container(
+            constraints: const BoxConstraints(minHeight: 160),
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: FalcimColors.surface,
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(color: FalcimColors.surfaceHigh),
+            ),
+            alignment: Alignment.center,
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 350),
+              child: Text(
+                _activeSentence >= 0 &&
+                        _activeSentence < fortune.sentences.length
+                    ? fortune.sentences[_activeSentence].text
+                    : '"${falci?.name ?? 'Falcın'}" konuşmaya başlıyor...',
+                key: ValueKey(_activeSentence),
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                      height: 1.45,
+                      color: FalcimColors.text,
+                    ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+
+          // ---- Oynatıcı kontrolleri ----
+          StreamBuilder<PlayerState>(
+            stream: _player.playerStateStream,
+            builder: (context, snap) {
+              final playing = snap.data?.playing ?? false;
+              final completed =
+                  snap.data?.processingState == ProcessingState.completed;
+              return Column(
+                children: [
+                  Row(
+                    children: [
+                      Text(_fmt(_position),
+                          style: Theme.of(context).textTheme.bodySmall),
+                      Expanded(
+                        child: Slider(
+                          value: _position.inMilliseconds
+                              .clamp(0, _duration.inMilliseconds)
+                              .toDouble(),
+                          max: _duration.inMilliseconds.toDouble().clamp(1, double.infinity),
+                          activeColor: FalcimColors.gold,
+                          inactiveColor: FalcimColors.surfaceHigh,
+                          onChanged: (v) => _player
+                              .seek(Duration(milliseconds: v.round())),
+                        ),
+                      ),
+                      Text(_fmt(_duration),
+                          style: Theme.of(context).textTheme.bodySmall),
+                    ],
+                  ),
+                  GestureDetector(
+                    onTap: () {
+                      if (completed) {
+                        _player.seek(Duration.zero);
+                        _player.play();
+                      } else {
+                        playing ? _player.pause() : _player.play();
+                      }
+                    },
+                    child: Container(
+                      width: 72,
+                      height: 72,
+                      decoration: const BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: FalcimColors.gold,
+                      ),
+                      child: Icon(
+                        completed
+                            ? Icons.replay
+                            : playing
+                                ? Icons.pause
+                                : Icons.play_arrow,
+                        size: 40,
+                        color: const Color(0xFF241A05),
+                      ),
+                    ),
+                  ).animate(target: playing ? 1 : 0).scale(
+                        begin: const Offset(1, 1),
+                        end: const Offset(1.05, 1.05),
+                        duration: 600.ms,
+                      ),
+                ],
+              );
+            },
+          ),
+        ] else ...[
+          // Ses üretilememişse falı metin olarak sun
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('🔇 Falcının sesi bugün kısık — falını okuyarak dinle:',
+                      style: Theme.of(context).textTheme.bodySmall),
+                  const SizedBox(height: 12),
+                  Text(fortune.ttsMetni ?? '',
+                      style: Theme.of(context)
+                          .textTheme
+                          .bodyLarge
+                          ?.copyWith(height: 1.6)),
+                ],
+              ),
+            ),
+          ),
+        ],
+
+        const SizedBox(height: 20),
+
+        // ---- Soru sor ----
+        OutlinedButton.icon(
+          onPressed: () {
+            _player.pause();
+            QuestionSheet.show(context, fortune);
+          },
+          icon: const Icon(Icons.mic, size: 20),
+          label: const Text('Falcına Soru Sor'),
+        ),
+
+        const SizedBox(height: 28),
+
+        // ---- Bölümler ----
+        if (fortune.bolumler != null) ...[
+          Text('Falının Özeti',
+              style: Theme.of(context).textTheme.headlineSmall),
+          const SizedBox(height: 12),
+          _SectionCard(emoji: '🌙', title: 'Genel Görünüm', text: fortune.bolumler!.genel),
+          _SectionCard(emoji: '❤️', title: 'Aşk', text: fortune.bolumler!.ask),
+          _SectionCard(emoji: '💼', title: 'Kariyer & Para', text: fortune.bolumler!.kariyerPara),
+          _SectionCard(emoji: '✨', title: 'Yakın Gelecek', text: fortune.bolumler!.yakinGelecek),
+        ],
+
+        // ---- Semboller ----
+        if (fortune.symbols.isNotEmpty) ...[
+          const SizedBox(height: 20),
+          Text('Fincanında Görünenler',
+              style: Theme.of(context).textTheme.headlineSmall),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: fortune.symbols
+                .map((s) => Tooltip(
+                      message: '${s.konum} — ${s.anlam}',
+                      triggerMode: TooltipTriggerMode.tap,
+                      child: Chip(
+                        label: Text(s.sembol),
+                        backgroundColor: FalcimColors.surfaceHigh,
+                        side: const BorderSide(color: FalcimColors.goldDim),
+                      ),
+                    ))
+                .toList(),
+          ),
+        ],
+
+        const SizedBox(height: 24),
+        const EntertainmentDisclaimer(),
+      ],
+    );
+  }
+}
+
+class _SectionCard extends StatelessWidget {
+  const _SectionCard({required this.emoji, required this.title, required this.text});
+
+  final String emoji;
+  final String title;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    if (text.isEmpty) return const SizedBox.shrink();
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Text(emoji, style: const TextStyle(fontSize: 18)),
+                const SizedBox(width: 8),
+                Text(title, style: Theme.of(context).textTheme.titleMedium),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(text,
+                style:
+                    Theme.of(context).textTheme.bodyMedium?.copyWith(height: 1.55)),
+          ],
+        ),
+      ),
+    );
+  }
+}
