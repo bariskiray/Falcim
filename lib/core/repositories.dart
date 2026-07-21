@@ -122,10 +122,13 @@ class FortuneRepository {
     if (data['error'] != null) {
       throw AskQuestionException(data['error'] as String);
     }
+    // Cevap sesini istemci kendi oturumuyla imzalar (fal sesiyle tutarlı)
+    final answerPath = data['answer_audio_path'] as String?;
     return AskAnswer(
       questionText: data['question_text'] as String,
       answerText: data['answer_text'] as String,
-      answerAudioUrl: data['answer_audio_url'] as String?,
+      answerAudioUrl:
+          answerPath != null ? await signedAudioUrl(answerPath) : null,
       questionsUsed: (data['questions_used'] as num).toInt(),
       freeQuestions: (data['free_questions'] as num).toInt(),
     );

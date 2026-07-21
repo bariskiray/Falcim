@@ -167,20 +167,13 @@ Deno.serve(async (req) => {
       fortune_id,
     );
 
-    // İstemcinin hemen çalabilmesi için imzalı URL
-    let answerAudioUrl: string | null = null;
-    if (answerAudioPath) {
-      const { data: signed } = await db.storage
-        .from("fal-audio")
-        .createSignedUrl(answerAudioPath, 3600);
-      answerAudioUrl = signed?.signedUrl ?? null;
-    }
-
+    // Path döndürülür; istemci kendi oturumuyla imzalar (fal sesiyle tutarlı;
+    // sunucu-imzalı URL lokalde iç kong:8000 hostname'i üretir).
     return jsonResponse({
       ok: true,
       question_text: questionText,
       answer_text: answerText,
-      answer_audio_url: answerAudioUrl,
+      answer_audio_path: answerAudioPath,
       questions_used: questionNo,
       free_questions: FREE_QUESTIONS_PER_FAL,
     });
