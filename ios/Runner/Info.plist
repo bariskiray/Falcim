@@ -13,6 +13,8 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>GADApplicationIdentifier</key>
+	<string>ca-app-pub-3940256099942544~1458002511</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Kahve fincanının fotoğrafını çekmek için kamera erişimi gerekir.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
