@@ -80,9 +80,20 @@ class ReadingScreen extends ConsumerWidget {
                       emoji: '🪙',
                       title: 'Kredin bitti',
                       message:
-                          'Falına baktırmak için kredi paketlerine göz at.',
+                          'Premium fal için kredi paketlerine göz at.',
                       actionLabel: 'Kredi Al',
                       onAction: () => context.push('/paywall'),
+                    )
+                  : fortune.errorReason == 'daily_used'
+                  ? _ErrorView(
+                      emoji: '☕',
+                      title: 'Bugünkü ücretsiz falını kullandın',
+                      message:
+                          'Yarın yeni bir düz fal seni bekliyor. Bugün dilersen '
+                          'Premium fal (sesli, 3 sorulu) baktırabilirsin.',
+                      actionLabel: 'Premium Fal Baktır',
+                      onAction: () => context
+                          .pushReplacement('/capture?falci=${fortune.falciId}'),
                     )
                   : _ErrorView(
                       emoji: '🌩️',

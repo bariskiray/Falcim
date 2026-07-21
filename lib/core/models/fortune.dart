@@ -54,6 +54,7 @@ class Fortune {
     required this.status,
     required this.questionsUsed,
     required this.wasFree,
+    required this.isPremium,
     required this.createdAt,
     this.symbols = const [],
     this.bolumler,
@@ -69,6 +70,7 @@ class Fortune {
   final FortuneStatus status;
   final int questionsUsed;
   final bool wasFree;
+  final bool isPremium;
   final DateTime createdAt;
   final List<FalSymbol> symbols;
   final FalBolumler? bolumler;
@@ -89,6 +91,7 @@ class Fortune {
       ),
       questionsUsed: (json['questions_used'] as num?)?.toInt() ?? 0,
       wasFree: json['was_free'] as bool? ?? false,
+      isPremium: json['is_premium'] as bool? ?? false,
       createdAt: DateTime.parse(json['created_at'] as String),
       symbols: (falJson?['semboller'] as List?)
               ?.map((e) => FalSymbol.fromJson(e as Map<String, dynamic>))

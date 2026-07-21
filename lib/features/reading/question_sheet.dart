@@ -47,7 +47,8 @@ class _QuestionSheetState extends ConsumerState<QuestionSheet> {
   int _questionsUsed = 0;
   bool _loadingHistory = true;
 
-  static const _freeQuestions = 3;
+  int get _freeQuestions => widget.fortune.isPremium ? 3 : 1;
+  bool get _premium => widget.fortune.isPremium;
 
   @override
   void initState() {
@@ -154,9 +155,12 @@ class _QuestionSheetState extends ConsumerState<QuestionSheet> {
       if (!mounted) return;
       setState(() {
         _state = _AskState.error;
-        _errorText = e.code == 'no_credit'
-            ? 'Soru hakkın bitti; ek soru için kredin yok.'
-            : 'Sorun çözümlenemedi, tekrar dener misin?';
+        _errorText = switch (e.code) {
+          'premium_required' =>
+            'Düz falda 1 soru hakkın var. Sesli ve 3 soru için Premium fal baktır.',
+          'no_credit' => 'Ek soru için kredin yok. Kredi paketlerine göz at.',
+          _ => 'Sorun çözümlenemedi, tekrar dener misin?',
+        };
       });
     } catch (_) {
       if (!mounted) return;
@@ -202,8 +206,10 @@ class _QuestionSheetState extends ConsumerState<QuestionSheet> {
                   const SizedBox(height: 4),
                   Text(
                     remainingFree > 0
-                        ? 'Bu fal için $remainingFree ücretsiz soru hakkın var'
-                        : 'Ek her soru bir kredi',
+                        ? 'Bu fal için $remainingFree soru hakkın var'
+                        : _premium
+                            ? 'Ek her soru bir kredi'
+                            : 'Ek soru Premium falda',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ],

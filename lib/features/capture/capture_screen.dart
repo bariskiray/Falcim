@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../core/providers.dart';
 import '../../core/repositories.dart';
 import '../../core/theme.dart';
 
@@ -27,6 +28,7 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
   final _picker = ImagePicker();
   final List<XFile?> _photos = [null, null, null];
   bool _submitting = false;
+  bool _premium = false;
 
   Future<void> _pick(int slot) async {
     final source = await showModalBottomSheet<ImageSource>(
@@ -72,14 +74,18 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
     }
   }
 
-  Future<void> _submit() async {
+  Future<void> _submit(bool premium) async {
     final photos = _photos.whereType<XFile>().toList();
     if (photos.isEmpty) return;
     setState(() => _submitting = true);
     try {
       final fortuneId = await ref
           .read(fortuneRepositoryProvider)
-          .createFortune(falciId: widget.falciId, photos: photos);
+          .createFortune(
+            falciId: widget.falciId,
+            photos: photos,
+            premium: premium,
+          );
       if (mounted) context.pushReplacement('/reading/$fortuneId');
     } catch (_) {
       if (mounted) {
@@ -94,6 +100,19 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
   @override
   Widget build(BuildContext context) {
     final hasRequired = _photos[0] != null;
+    final profile = ref.watch(profileProvider).value;
+    final credits = profile?.credits ?? 0;
+    // Günlük ücretsiz hak bugün kullanıldı mı (yerel gün yaklaşımı)?
+    final lastFree = profile?.lastFreeFalAt?.toLocal();
+    final now = DateTime.now();
+    final dailyFreeUsed = lastFree != null &&
+        lastFree.year == now.year &&
+        lastFree.month == now.month &&
+        lastFree.day == now.day;
+    // Düz fal yalnız günlük hak varsa; hak yoksa premium'a yönlendir.
+    final canUseDuz = !dailyFreeUsed;
+    final effectivePremium = _premium || !canUseDuz;
+
     return Scaffold(
       appBar: AppBar(title: const Text('Fincanını Göster')),
       body: SafeArea(
@@ -133,16 +152,63 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
                 ),
               );
             }),
-            const SizedBox(height: 8),
+            const SizedBox(height: 12),
+
+            // ---- Fal türü seçimi ----
+            Text('Fal türünü seç',
+                style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 10),
+            _ModeCard(
+              title: 'Düz Fal',
+              subtitle: 'Yazılı ve kısa · 1 soru',
+              badge: 'Ücretsiz',
+              icon: '📜',
+              selected: !effectivePremium,
+              enabled: canUseDuz,
+              disabledHint: 'Bugünkü ücretsiz hakkın kullanıldı',
+              onTap: canUseDuz ? () => setState(() => _premium = false) : null,
+            ),
+            const SizedBox(height: 10),
+            _ModeCard(
+              title: 'Premium Fal',
+              subtitle: 'Sesli anlatım · 3 soru · krediyle uzatılır',
+              badge: '1 kredi',
+              icon: '🔮',
+              selected: effectivePremium,
+              enabled: true,
+              highlight: true,
+              disabledHint: '',
+              onTap: () => setState(() => _premium = true),
+            ),
+            if (effectivePremium && credits < 1)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Row(
+                  children: [
+                    const Icon(Icons.info_outline,
+                        size: 16, color: FalcimColors.gold),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text('Premium için kredin yok. Gönderince kredi al.',
+                          style: Theme.of(context).textTheme.bodySmall),
+                    ),
+                  ],
+                ),
+              ),
+            const SizedBox(height: 16),
+
             FilledButton(
-              onPressed: hasRequired && !_submitting ? _submit : null,
+              onPressed:
+                  hasRequired && !_submitting ? () => _submit(effectivePremium) : null,
               child: _submitting
                   ? const SizedBox(
                       width: 22,
                       height: 22,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : const Text('Falımı Gönder 🔮'),
+                  : Text(effectivePremium
+                      ? 'Premium Falımı Gönder 🔮'
+                      : 'Düz Falımı Gönder 📜'),
             ),
             if (!hasRequired)
               Padding(
@@ -152,6 +218,107 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
                     style: Theme.of(context).textTheme.bodySmall),
               ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ModeCard extends StatelessWidget {
+  const _ModeCard({
+    required this.title,
+    required this.subtitle,
+    required this.badge,
+    required this.icon,
+    required this.selected,
+    required this.enabled,
+    required this.disabledHint,
+    required this.onTap,
+    this.highlight = false,
+  });
+
+  final String title;
+  final String subtitle;
+  final String badge;
+  final String icon;
+  final bool selected;
+  final bool enabled;
+  final bool highlight;
+  final String disabledHint;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final borderColor = !enabled
+        ? FalcimColors.surfaceHigh
+        : selected
+            ? FalcimColors.gold
+            : FalcimColors.surfaceHigh;
+    return Opacity(
+      opacity: enabled ? 1 : 0.5,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(18),
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: FalcimColors.surface,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: borderColor, width: selected ? 1.5 : 1),
+          ),
+          child: Row(
+            children: [
+              Text(icon, style: const TextStyle(fontSize: 26)),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Text(title,
+                            style: Theme.of(context).textTheme.titleMedium),
+                        if (highlight) ...[
+                          const SizedBox(width: 6),
+                          const Text('✨', style: TextStyle(fontSize: 14)),
+                        ],
+                      ],
+                    ),
+                    Text(
+                      enabled || disabledHint.isEmpty ? subtitle : disabledHint,
+                      style: Theme.of(context)
+                          .textTheme
+                          .bodySmall
+                          ?.copyWith(color: FalcimColors.textDim),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: highlight ? FalcimColors.gold : FalcimColors.surfaceHigh,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(badge,
+                    style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: highlight
+                            ? const Color(0xFF241A05)
+                            : FalcimColors.text)),
+              ),
+              const SizedBox(width: 6),
+              Icon(
+                selected
+                    ? Icons.radio_button_checked
+                    : Icons.radio_button_unchecked,
+                color: selected ? FalcimColors.gold : FalcimColors.textDim,
+                size: 22,
+              ),
+            ],
+          ),
         ),
       ),
     );

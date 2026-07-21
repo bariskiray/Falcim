@@ -33,6 +33,7 @@ class FortuneRepository {
   Future<String> createFortune({
     required String falciId,
     required List<XFile> photos,
+    required bool premium,
   }) async {
     final paths = <String>[];
     for (final (i, photo) in photos.indexed) {
@@ -51,7 +52,12 @@ class FortuneRepository {
 
     final row = await _client
         .from('fortunes')
-        .insert({'user_id': _uid, 'falci_id': falciId, 'photo_paths': paths})
+        .insert({
+          'user_id': _uid,
+          'falci_id': falciId,
+          'photo_paths': paths,
+          'is_premium': premium,
+        })
         .select('id')
         .single();
     final fortuneId = row['id'] as String;

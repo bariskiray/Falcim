@@ -20,6 +20,13 @@ export const GUARDRAILS_PROMPT = `GÜVENLİK VE İÇERİK KURALLARI (her koşuld
 5. Küçük yaşta olduğunu belirten kullanıcıya romantik içerik üretme.
 6. Fotoğraflar gerçek bir kahve fincanı/telve içermiyorsa gecerli_fincan=false yap, red_nedeni'ne kısa ve esprili-nazik bir açıklama yaz (kullanıcıya gösterilecek), diğer alanları boş bırak.`;
 
+/** Fal türüne göre uzunluk/derinlik direktifi (system'e eklenir). */
+export function modeDirective(premium: boolean): string {
+  return premium
+    ? `BU FAL PREMIUM (sesli, zengin): tts_metni'ni 1800-2600 karakter arası dolgun tut, dört-yedi sembol göster, bölümleri iki-dört cümleyle anlat. Yukarıdaki tüm kurallar geçerli.`
+    : `BU FAL DÜZ (kısa, yazılı): Sesli okunmayacak, kullanıcı OKUYACAK. tts_metni'ni 550-850 karakter arası KISA ve ÖZ tut — tek soluk, akıcı bir yazı; üç nokta/duraklama süsü az olsun. Üç-dört sembol yeter. Bölümleri birer-ikişer cümle yaz. Aynı sıcaklık, aynı guardrail'ler; sadece daha derli toplu.`;
+}
+
 export const FAL_OUTPUT_SCHEMA = {
   type: "object",
   properties: {

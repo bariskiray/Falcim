@@ -4,7 +4,8 @@ import { corsHeaders, jsonResponse } from "../_shared/cors.ts";
 import { GUARDRAILS_PROMPT } from "../_shared/falci_prompt.ts";
 import { speechToText, textToSpeech } from "../_shared/elevenlabs.ts";
 
-const FREE_QUESTIONS_PER_FAL = 3;
+const FREE_QUESTIONS_PREMIUM = 3;
+const FREE_QUESTIONS_PLAIN = 1;
 
 const QA_PROMPT =
   `Kullanıcı az önce anlattığın kahve falı hakkında sesli soru soruyor.
@@ -41,13 +42,19 @@ Deno.serve(async (req) => {
     .single();
   if (!fortune) return jsonResponse({ error: "fal bulunamadı" }, 404);
 
+  const premium = fortune.is_premium === true;
+  const freeLimit = premium ? FREE_QUESTIONS_PREMIUM : FREE_QUESTIONS_PLAIN;
   const questionNo = (fortune.questions_used as number) + 1;
-  const needsCredit = fortune.questions_used >= FREE_QUESTIONS_PER_FAL;
+  const needsCredit = fortune.questions_used >= freeLimit;
   let paid = false;
 
   try {
-    // 1) Ücret: fal başına 3 soru dahil, sonrası 1 kredi
+    // 1) Ücret: premium'da 3 soru dahil + kredi ile uzatma; düz falda 1 soru,
+    //    ekstra soru yok (kredi ile uzatma yalnız premium'a özel).
     if (needsCredit) {
+      if (!premium) {
+        return jsonResponse({ error: "premium_required" }, 403);
+      }
       const { data: spendOk } = await db.rpc("spend_credit", {
         p_user: userId,
         p_amount: 1,
@@ -127,22 +134,24 @@ Deno.serve(async (req) => {
     }
     const answerText = textBlock.text.trim();
 
-    // 5) TTS — başarısız olursa cevap metinle döner
+    // 5) TTS yalnızca PREMIUM falda; düz falda cevap metinle döner.
     let answerAudioPath: string | null = null;
-    try {
-      const tts = await textToSpeech(answerText, falci.voice_id);
-      answerAudioPath = `${userId}/${fortune_id}/a_${Date.now()}.mp3`;
-      const { error: upErr } = await db.storage
-        .from("fal-audio")
-        .upload(answerAudioPath, tts.audioBytes, {
-          contentType: "audio/mpeg",
-        });
-      if (upErr) {
-        console.error("cevap sesi yüklenemedi:", upErr);
-        answerAudioPath = null;
+    if (premium) {
+      try {
+        const tts = await textToSpeech(answerText, falci.voice_id);
+        answerAudioPath = `${userId}/${fortune_id}/a_${Date.now()}.mp3`;
+        const { error: upErr } = await db.storage
+          .from("fal-audio")
+          .upload(answerAudioPath, tts.audioBytes, {
+            contentType: "audio/mpeg",
+          });
+        if (upErr) {
+          console.error("cevap sesi yüklenemedi:", upErr);
+          answerAudioPath = null;
+        }
+      } catch (ttsErr) {
+        console.error("TTS hatası, cevap metinle dönüyor:", ttsErr);
       }
-    } catch (ttsErr) {
-      console.error("TTS hatası, cevap metinle dönüyor:", ttsErr);
     }
 
     // 6) Kaydet
@@ -175,7 +184,7 @@ Deno.serve(async (req) => {
       answer_text: answerText,
       answer_audio_path: answerAudioPath,
       questions_used: questionNo,
-      free_questions: FREE_QUESTIONS_PER_FAL,
+      free_questions: freeLimit,
     });
   } catch (err) {
     console.error("ask-question hata:", err);

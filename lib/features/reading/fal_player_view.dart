@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:just_audio/just_audio.dart';
 
 import '../../core/models/falci.dart';
@@ -232,16 +233,17 @@ class _FalPlayerViewState extends ConsumerState<FalPlayerView> {
             },
           ),
         ] else ...[
-          // Ses üretilememişse falı metin olarak sun
+          // Düz fal (metin) ya da premium'da ses üretilemediyse: metinle sun
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('🔇 Falcının sesi bugün kısık — falını okuyarak dinle:',
-                      style: Theme.of(context).textTheme.bodySmall),
-                  const SizedBox(height: 12),
+                  if (fortune.isPremium)
+                    Text('🔇 Falcının sesi bugün kısık — falını okuyarak dinle:',
+                        style: Theme.of(context).textTheme.bodySmall),
+                  if (fortune.isPremium) const SizedBox(height: 12),
                   Text(fortune.ttsMetni ?? '',
                       style: Theme.of(context)
                           .textTheme
@@ -251,6 +253,10 @@ class _FalPlayerViewState extends ConsumerState<FalPlayerView> {
               ),
             ),
           ),
+          if (!fortune.isPremium) ...[
+            const SizedBox(height: 16),
+            _PremiumUpsell(falciId: fortune.falciId),
+          ],
         ],
 
         const SizedBox(height: 20),
@@ -304,6 +310,54 @@ class _FalPlayerViewState extends ConsumerState<FalPlayerView> {
         const SizedBox(height: 24),
         const EntertainmentDisclaimer(),
       ],
+    );
+  }
+}
+
+/// Düz fal sonunda premium'a yönlendiren kart.
+class _PremiumUpsell extends StatelessWidget {
+  const _PremiumUpsell({required this.falciId});
+
+  final String falciId;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFF2A2140), Color(0xFF1A1D31)],
+        ),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: FalcimColors.goldDim),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Text('🔮', style: TextStyle(fontSize: 22)),
+              const SizedBox(width: 8),
+              Text('Premium fal', style: Theme.of(context).textTheme.titleMedium),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Falcın bu falı sesiyle anlatsın, üç soru sorabilesin — dilersen '
+            'krediyle daha da uzat. Sesli deneyim Premium falda.',
+            style: Theme.of(context)
+                .textTheme
+                .bodySmall
+                ?.copyWith(color: FalcimColors.textDim),
+          ),
+          const SizedBox(height: 12),
+          FilledButton(
+            onPressed: () =>
+                context.pushReplacement('/capture?falci=$falciId'),
+            child: const Text('Premium Fal Baktır · 1 kredi'),
+          ),
+        ],
+      ),
     );
   }
 }

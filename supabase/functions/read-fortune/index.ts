@@ -6,6 +6,7 @@ import {
   CORE_FALCI_PROMPT,
   FAL_OUTPUT_SCHEMA,
   GUARDRAILS_PROMPT,
+  modeDirective,
 } from "../_shared/falci_prompt.ts";
 import { textToSpeech } from "../_shared/elevenlabs.ts";
 
@@ -58,6 +59,7 @@ Deno.serve(async (req) => {
     return jsonResponse({ error: "fal bulunamadı ya da zaten işleniyor" }, 409);
   }
 
+  const premium = fortune.is_premium === true;
   let paid = false; // kredi düştüyse iade edebilmek için
   let usedFree = false;
 
@@ -84,15 +86,9 @@ Deno.serve(async (req) => {
   };
 
   try {
-    // 1) Ödeme: önce günlük ücretsiz hak, yoksa kredi
-    const { data: freeOk } = await db.rpc("use_daily_free", {
-      p_user: userId,
-      p_ref: fortune_id,
-    });
-    if (freeOk === true) {
-      usedFree = true;
-      await db.from("fortunes").update({ was_free: true }).eq("id", fortune_id);
-    } else {
+    // 1) Ödeme fal türüne göre:
+    //    Premium → 1 kredi (sesli, uzun). Düz → günlük ücretsiz hak (yazılı, kısa).
+    if (premium) {
       const { data: spendOk } = await db.rpc("spend_credit", {
         p_user: userId,
         p_amount: 1,
@@ -107,6 +103,21 @@ Deno.serve(async (req) => {
         return jsonResponse({ error: "no_credit" }, 402);
       }
       paid = true;
+    } else {
+      const { data: freeOk } = await db.rpc("use_daily_free", {
+        p_user: userId,
+        p_ref: fortune_id,
+      });
+      if (freeOk !== true) {
+        // Günlük ücretsiz hak bugün kullanılmış → düz fal yapılamaz
+        await db.from("fortunes").update({
+          status: "failed",
+          error_reason: "daily_used",
+        }).eq("id", fortune_id);
+        return jsonResponse({ error: "daily_used" }, 402);
+      }
+      usedFree = true;
+      await db.from("fortunes").update({ was_free: true }).eq("id", fortune_id);
     }
 
     // 2) Falcı + profil bağlamı
@@ -149,16 +160,17 @@ Deno.serve(async (req) => {
 
     const stream = anthropic.messages.stream({
       model: "claude-opus-4-8",
-      max_tokens: 16000,
+      max_tokens: premium ? 16000 : 8000,
       thinking: { type: "adaptive" },
       output_config: {
-        effort: "medium",
+        effort: premium ? "medium" : "low",
         format: { type: "json_schema", schema: FAL_OUTPUT_SCHEMA },
       },
       system: [
         { type: "text", text: CORE_FALCI_PROMPT },
         { type: "text", text: `PERSONAN:\n${falci.persona_prompt}` },
         { type: "text", text: GUARDRAILS_PROMPT },
+        { type: "text", text: modeDirective(premium) },
       ],
       messages: [
         {
@@ -218,22 +230,25 @@ Deno.serve(async (req) => {
       return jsonResponse({ ok: true, rejected: true }, 200);
     }
 
-    // 5) TTS — başarısız olursa fal metinle yine teslim edilir (kredi yanmaz)
+    // 5) TTS yalnızca PREMIUM falda; düz fal metinle teslim edilir.
+    //    Premium'da TTS başarısız olsa bile fal metinle döner (kredi yanmaz).
     let audioPath: string | null = null;
     let sentences: unknown = null;
     let durationSec: number | null = null;
-    try {
-      const tts = await textToSpeech(fal.tts_metni, falci.voice_id);
-      audioPath = `${userId}/${fortune_id}/reading.mp3`;
-      const { error: upErr } = await db.storage
-        .from("fal-audio")
-        .upload(audioPath, tts.audioBytes, { contentType: "audio/mpeg" });
-      if (upErr) throw upErr;
-      sentences = tts.sentences;
-      durationSec = tts.durationSec;
-    } catch (ttsErr) {
-      console.error("TTS hatası, fal metinle teslim ediliyor:", ttsErr);
-      audioPath = null;
+    if (premium) {
+      try {
+        const tts = await textToSpeech(fal.tts_metni, falci.voice_id);
+        audioPath = `${userId}/${fortune_id}/reading.mp3`;
+        const { error: upErr } = await db.storage
+          .from("fal-audio")
+          .upload(audioPath, tts.audioBytes, { contentType: "audio/mpeg" });
+        if (upErr) throw upErr;
+        sentences = tts.sentences;
+        durationSec = tts.durationSec;
+      } catch (ttsErr) {
+        console.error("TTS hatası, fal metinle teslim ediliyor:", ttsErr);
+        audioPath = null;
+      }
     }
 
     // 6) Teslim
