@@ -53,7 +53,7 @@ class HistoryScreen extends ConsumerWidget {
                       final f = fortunes[i];
                       final (label, color) = switch (f.status) {
                         FortuneStatus.ready => (
-                            '${f.symbols.take(3).map((s) => s.sembol).join(' · ')}',
+                            f.symbols.take(3).map((s) => s.sembol).join(' · '),
                             FalcimColors.textDim
                           ),
                         FortuneStatus.pending ||
