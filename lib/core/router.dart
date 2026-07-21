@@ -1,10 +1,10 @@
-import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../features/capture/capture_screen.dart';
 import '../features/history/history_screen.dart';
 import '../features/home/home_screen.dart';
 import '../features/onboarding/onboarding_screen.dart';
+import '../features/paywall/paywall_screen.dart';
 import '../features/profile/profile_screen.dart';
 import '../features/reading/reading_screen.dart';
 import '../features/splash/splash_screen.dart';
@@ -28,27 +28,6 @@ final router = GoRouter(
     ),
     GoRoute(path: '/history', builder: (_, _) => const HistoryScreen()),
     GoRoute(path: '/profile', builder: (_, _) => const ProfileScreen()),
-    // Faz 6'da doldurulacak
-    GoRoute(
-      path: '/paywall',
-      builder: (_, _) => const _PlaceholderScreen(title: 'Kredi Al'),
-    ),
+    GoRoute(path: '/paywall', builder: (_, _) => const PaywallScreen()),
   ],
 );
-
-class _PlaceholderScreen extends StatelessWidget {
-  const _PlaceholderScreen({required this.title});
-
-  final String title;
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: Text(title)),
-      body: Center(
-        child: Text('$title — yakında',
-            style: Theme.of(context).textTheme.bodyLarge),
-      ),
-    );
-  }
-}

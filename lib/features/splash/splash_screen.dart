@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/providers.dart';
 import '../../core/theme.dart';
+import '../paywall/purchase_service.dart';
 
 /// Açılış: anonim oturum açar, profil durumuna göre yönlendirir.
 class SplashScreen extends ConsumerStatefulWidget {
@@ -31,6 +32,10 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
       if (client.auth.currentSession == null) {
         await client.auth.signInAnonymously();
       }
+      // Satın almaları bu kullanıcıya bağla (webhook krediyi buradan eşler)
+      await ref
+          .read(purchaseServiceProvider)
+          .configure(client.auth.currentUser!.id);
       final row = await client
           .from('profiles')
           .select()
