@@ -13,7 +13,7 @@ final falcilarProvider = FutureProvider<List<Falci>>((ref) async {
   final rows = await ref
       .watch(supabaseProvider)
       .from('falcilar')
-      .select('id, name, title, is_premium, sort')
+      .select('id, name, title, is_premium, sort, avatar_asset')
       .order('sort');
   return rows.map(Falci.fromJson).toList();
 });
