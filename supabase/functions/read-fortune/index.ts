@@ -1,0 +1,259 @@
+import Anthropic from "@anthropic-ai/sdk";
+import { adminClient, getUserId } from "../_shared/clients.ts";
+import { corsHeaders, jsonResponse } from "../_shared/cors.ts";
+import {
+  buildUserContext,
+  CORE_FALCI_PROMPT,
+  FAL_OUTPUT_SCHEMA,
+  GUARDRAILS_PROMPT,
+} from "../_shared/falci_prompt.ts";
+import { textToSpeech } from "../_shared/elevenlabs.ts";
+
+const MEDIA_TYPES: Record<string, string> = {
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+  heic: "image/heic",
+  heif: "image/heif",
+};
+
+interface FalOutput {
+  gecerli_fincan: boolean;
+  red_nedeni: string;
+  semboller: { sembol: string; konum: string; anlam: string }[];
+  bolumler: {
+    genel: string;
+    ask: string;
+    kariyer_para: string;
+    yakin_gelecek: string;
+  };
+  tts_metni: string;
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") {
+    return new Response("ok", { headers: corsHeaders });
+  }
+
+  const userId = await getUserId(req);
+  if (!userId) return jsonResponse({ error: "unauthorized" }, 401);
+
+  const { fortune_id } = await req.json().catch(() => ({}));
+  if (!fortune_id) return jsonResponse({ error: "fortune_id gerekli" }, 400);
+
+  const db = adminClient();
+
+  // Fal kaydını sahiplik + durum kontrolüyle kilitle (pending → processing).
+  // Eşzamanlı ikinci çağrı burada 0 satır günceller ve reddedilir.
+  const { data: fortune, error: fErr } = await db
+    .from("fortunes")
+    .update({ status: "processing" })
+    .eq("id", fortune_id)
+    .eq("user_id", userId)
+    .eq("status", "pending")
+    .select()
+    .single();
+  if (fErr || !fortune) {
+    return jsonResponse({ error: "fal bulunamadı ya da zaten işleniyor" }, 409);
+  }
+
+  let paid = false; // kredi düştüyse iade edebilmek için
+  let usedFree = false;
+
+  const fail = async (reason: string, status: "failed" | "rejected") => {
+    if (paid) {
+      await db.rpc("grant_credit", {
+        p_user: userId,
+        p_amount: 1,
+        p_reason: "refund",
+        p_ref: fortune_id,
+      });
+    }
+    if (usedFree) {
+      // Günlük ücretsiz hak geri verilir
+      await db.from("profiles").update({ last_free_fal_at: null }).eq(
+        "id",
+        userId,
+      );
+    }
+    await db.from("fortunes").update({
+      status,
+      error_reason: reason,
+    }).eq("id", fortune_id);
+  };
+
+  try {
+    // 1) Ödeme: önce günlük ücretsiz hak, yoksa kredi
+    const { data: freeOk } = await db.rpc("use_daily_free", {
+      p_user: userId,
+      p_ref: fortune_id,
+    });
+    if (freeOk === true) {
+      usedFree = true;
+      await db.from("fortunes").update({ was_free: true }).eq("id", fortune_id);
+    } else {
+      const { data: spendOk } = await db.rpc("spend_credit", {
+        p_user: userId,
+        p_amount: 1,
+        p_reason: "fal",
+        p_ref: fortune_id,
+      });
+      if (spendOk !== true) {
+        await db.from("fortunes").update({
+          status: "failed",
+          error_reason: "no_credit",
+        }).eq("id", fortune_id);
+        return jsonResponse({ error: "no_credit" }, 402);
+      }
+      paid = true;
+    }
+
+    // 2) Falcı + profil bağlamı
+    const [{ data: falci }, { data: profile }] = await Promise.all([
+      db.from("falcilar").select().eq("id", fortune.falci_id).single(),
+      db.from("profiles").select().eq("id", userId).single(),
+    ]);
+    if (!falci) throw new Error("falcı kaydı yok");
+
+    // 3) Fotoğrafları indir → base64 image blokları
+    const imageBlocks: Anthropic.ImageBlockParam[] = [];
+    for (const path of (fortune.photo_paths as string[]).slice(0, 3)) {
+      const { data: blob, error } = await db.storage
+        .from("fincan-photos")
+        .download(path);
+      if (error || !blob) throw new Error(`fotoğraf indirilemedi: ${path}`);
+      const buf = new Uint8Array(await blob.arrayBuffer());
+      let b64 = "";
+      const chunk = 32768;
+      for (let i = 0; i < buf.length; i += chunk) {
+        b64 += String.fromCharCode(...buf.subarray(i, i + chunk));
+      }
+      const ext = path.split(".").pop()?.toLowerCase() ?? "jpg";
+      imageBlocks.push({
+        type: "image",
+        source: {
+          type: "base64",
+          media_type: (MEDIA_TYPES[ext] ??
+            "image/jpeg") as Anthropic.Base64ImageSource["media_type"],
+          data: btoa(b64),
+        },
+      });
+    }
+    if (imageBlocks.length === 0) throw new Error("fotoğraf yok");
+
+    // 4) Claude — fincanı "oku"
+    const anthropic = new Anthropic({
+      apiKey: Deno.env.get("ANTHROPIC_API_KEY")!,
+    });
+
+    const stream = anthropic.messages.stream({
+      model: "claude-opus-4-8",
+      max_tokens: 16000,
+      thinking: { type: "adaptive" },
+      output_config: {
+        effort: "medium",
+        format: { type: "json_schema", schema: FAL_OUTPUT_SCHEMA },
+      },
+      system: [
+        { type: "text", text: CORE_FALCI_PROMPT },
+        { type: "text", text: `PERSONAN:\n${falci.persona_prompt}` },
+        { type: "text", text: GUARDRAILS_PROMPT },
+      ],
+      messages: [
+        {
+          role: "user",
+          content: [
+            ...imageBlocks,
+            {
+              type: "text",
+              text: `${
+                buildUserContext({
+                  displayName: profile?.display_name,
+                  birthDate: profile?.birth_date,
+                  relationshipStatus: profile?.relationship_status,
+                  focusTopics: profile?.focus_topics,
+                })
+              }\n\nFincan fotoğraflarına bak ve falını anlat.`,
+            },
+          ],
+        },
+      ],
+    });
+    const message = await stream.finalMessage();
+
+    if (message.stop_reason === "refusal") {
+      await fail("model_refusal", "rejected");
+      return jsonResponse({ error: "rejected" }, 200);
+    }
+    if (message.stop_reason === "max_tokens") {
+      throw new Error("çıktı token limitine takıldı");
+    }
+
+    const textBlock = message.content.find((b) => b.type === "text");
+    if (!textBlock || textBlock.type !== "text") {
+      throw new Error("model metin döndürmedi");
+    }
+    const fal = JSON.parse(textBlock.text) as FalOutput;
+
+    if (!fal.gecerli_fincan) {
+      if (paid) {
+        await db.rpc("grant_credit", {
+          p_user: userId,
+          p_amount: 1,
+          p_reason: "refund",
+          p_ref: fortune_id,
+        });
+      }
+      if (usedFree) {
+        await db.from("profiles").update({ last_free_fal_at: null }).eq(
+          "id",
+          userId,
+        );
+      }
+      await db.from("fortunes").update({
+        status: "rejected",
+        error_reason: fal.red_nedeni || "Fotoğrafta kahve fincanı bulunamadı.",
+      }).eq("id", fortune_id);
+      return jsonResponse({ ok: true, rejected: true }, 200);
+    }
+
+    // 5) TTS — başarısız olursa fal metinle yine teslim edilir (kredi yanmaz)
+    let audioPath: string | null = null;
+    let sentences: unknown = null;
+    let durationSec: number | null = null;
+    try {
+      const tts = await textToSpeech(fal.tts_metni, falci.voice_id);
+      audioPath = `${userId}/${fortune_id}/reading.mp3`;
+      const { error: upErr } = await db.storage
+        .from("fal-audio")
+        .upload(audioPath, tts.audioBytes, { contentType: "audio/mpeg" });
+      if (upErr) throw upErr;
+      sentences = tts.sentences;
+      durationSec = tts.durationSec;
+    } catch (ttsErr) {
+      console.error("TTS hatası, fal metinle teslim ediliyor:", ttsErr);
+      audioPath = null;
+    }
+
+    // 6) Teslim
+    await db.from("fortunes").update({
+      status: "ready",
+      fal_json: {
+        semboller: fal.semboller,
+        bolumler: fal.bolumler,
+        tts_metni: fal.tts_metni,
+      },
+      audio_path: audioPath,
+      audio_duration_sec: durationSec,
+      char_timestamps: sentences,
+      ready_at: new Date().toISOString(),
+    }).eq("id", fortune_id);
+
+    return jsonResponse({ ok: true });
+  } catch (err) {
+    console.error("read-fortune hata:", err);
+    await fail(err instanceof Error ? err.message : "unknown", "failed");
+    return jsonResponse({ error: "internal" }, 500);
+  }
+});
