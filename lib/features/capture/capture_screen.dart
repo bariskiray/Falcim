@@ -109,7 +109,7 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
         lastFree.year == now.year &&
         lastFree.month == now.month &&
         lastFree.day == now.day;
-    // Düz fal yalnız günlük hak varsa; hak yoksa premium'a yönlendir.
+    // Standart fal yalnız günlük hak varsa; hak yoksa premium'a yönlendir.
     final canUseDuz = !dailyFreeUsed;
     final effectivePremium = _premium || !canUseDuz;
 
@@ -159,7 +159,7 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
                 style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 10),
             _ModeCard(
-              title: 'Düz Fal',
+              title: 'Standart Fal',
               subtitle: 'Yazılı ve kısa · 1 soru',
               badge: 'Ücretsiz',
               icon: '📜',
@@ -208,7 +208,7 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
                     )
                   : Text(effectivePremium
                       ? 'Premium Falımı Gönder 🔮'
-                      : 'Düz Falımı Gönder 📜'),
+                      : 'Standart Falımı Gönder 📜'),
             ),
             if (!hasRequired)
               Padding(

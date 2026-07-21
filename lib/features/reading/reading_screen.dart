@@ -89,7 +89,7 @@ class ReadingScreen extends ConsumerWidget {
                       emoji: '☕',
                       title: 'Bugünkü ücretsiz falını kullandın',
                       message:
-                          'Yarın yeni bir düz fal seni bekliyor. Bugün dilersen '
+                          'Yarın yeni bir standart fal seni bekliyor. Bugün dilersen '
                           'Premium fal (sesli, 3 sorulu) baktırabilirsin.',
                       actionLabel: 'Premium Fal Baktır',
                       onAction: () => context

@@ -157,7 +157,7 @@ class _QuestionSheetState extends ConsumerState<QuestionSheet> {
         _state = _AskState.error;
         _errorText = switch (e.code) {
           'premium_required' =>
-            'Düz falda 1 soru hakkın var. Sesli ve 3 soru için Premium fal baktır.',
+            'Standart falda 1 soru hakkın var. Sesli ve 3 soru için Premium fal baktır.',
           'no_credit' => 'Ek soru için kredin yok. Kredi paketlerine göz at.',
           _ => 'Sorun çözümlenemedi, tekrar dener misin?',
         };

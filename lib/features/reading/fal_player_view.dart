@@ -233,7 +233,7 @@ class _FalPlayerViewState extends ConsumerState<FalPlayerView> {
             },
           ),
         ] else ...[
-          // Düz fal (metin) ya da premium'da ses üretilemediyse: metinle sun
+          // Standart fal (metin) ya da premium'da ses üretilemediyse: metinle sun
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -314,7 +314,7 @@ class _FalPlayerViewState extends ConsumerState<FalPlayerView> {
   }
 }
 
-/// Düz fal sonunda premium'a yönlendiren kart.
+/// Standart fal sonunda premium'a yönlendiren kart.
 class _PremiumUpsell extends StatelessWidget {
   const _PremiumUpsell({required this.falciId});
 
