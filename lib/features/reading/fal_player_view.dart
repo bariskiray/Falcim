@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
@@ -24,11 +25,15 @@ class FalPlayerView extends ConsumerStatefulWidget {
   ConsumerState<FalPlayerView> createState() => _FalPlayerViewState();
 }
 
-class _FalPlayerViewState extends ConsumerState<FalPlayerView> {
+class _FalPlayerViewState extends ConsumerState<FalPlayerView>
+    with SingleTickerProviderStateMixin {
   final _player = AudioPlayer();
   StreamSubscription<Duration>? _posSub;
+  StreamSubscription<bool>? _playingSub;
+  late final AnimationController _pulse;
   bool _loading = true;
   bool _loadFailed = false;
+  bool _speaking = false;
   int _activeSentence = -1;
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
@@ -38,6 +43,19 @@ class _FalPlayerViewState extends ConsumerState<FalPlayerView> {
   @override
   void initState() {
     super.initState();
+    _pulse = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1800),
+    );
+    // Falcı konuşurken (ses çalarken) sahne "canlansın", durunca dinginleşsin.
+    _playingSub = _player.playingStream.listen((playing) {
+      if (playing) {
+        if (!_pulse.isAnimating) _pulse.repeat();
+      } else {
+        _pulse.stop();
+      }
+      if (mounted && playing != _speaking) setState(() => _speaking = playing);
+    });
     _loadAudio();
   }
 
@@ -91,6 +109,8 @@ class _FalPlayerViewState extends ConsumerState<FalPlayerView> {
   @override
   void dispose() {
     _posSub?.cancel();
+    _playingSub?.cancel();
+    _pulse.dispose();
     _player.dispose();
     super.dispose();
   }
@@ -101,46 +121,27 @@ class _FalPlayerViewState extends ConsumerState<FalPlayerView> {
   @override
   Widget build(BuildContext context) {
     final falci = widget.falci;
-    final hasAudio = !_loadFailed && fortune.audioPath != null;
+    final voiced = !_loadFailed && fortune.audioPath != null;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
       children: [
-        if (falci != null)
-          Row(
-            children: [
-              FalciAvatar(falci: falci, size: 52),
-              const SizedBox(width: 12),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(falci.name,
-                      style: Theme.of(context).textTheme.titleLarge),
-                  Text(falci.title,
-                      style: Theme.of(context).textTheme.bodySmall),
-                ],
-              ),
-              const Spacer(),
-              if (fortune.wasFree)
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: FalcimColors.surfaceHigh,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text('Günün falı 🎁',
-                      style: Theme.of(context).textTheme.bodySmall),
-                ),
-            ],
-          ),
+        if (voiced && falci != null)
+          _SpeakingStage(
+            falci: falci,
+            pulse: _pulse,
+            speaking: _speaking,
+            wasFree: fortune.wasFree,
+          )
+        else if (falci != null)
+          _HeaderRow(falci: falci, wasFree: fortune.wasFree),
         const SizedBox(height: 20),
 
         // ---- Altyazı sahnesi ----
         if (_loading)
           const SizedBox(
               height: 160, child: Center(child: CircularProgressIndicator()))
-        else if (hasAudio) ...[
+        else if (voiced) ...[
           Container(
             constraints: const BoxConstraints(minHeight: 160),
             padding: const EdgeInsets.all(20),
@@ -312,6 +313,196 @@ class _FalPlayerViewState extends ConsumerState<FalPlayerView> {
       ],
     );
   }
+}
+
+/// Sesli falda falcının "konuştuğu" büyük avatar sahnesi:
+/// ses çalarken avatardan yayılan sonar halkaları + hafif nefes ölçeği.
+class _SpeakingStage extends StatelessWidget {
+  const _SpeakingStage({
+    required this.falci,
+    required this.pulse,
+    required this.speaking,
+    required this.wasFree,
+  });
+
+  final Falci falci;
+  final AnimationController pulse;
+  final bool speaking;
+  final bool wasFree;
+
+  @override
+  Widget build(BuildContext context) {
+    const stage = 208.0;
+    const avatar = 128.0;
+    final aura = falci.id == 'zuhal'
+        ? const Color(0xFF9B7BD6)
+        : const Color(0xFFE0A85B);
+    return Column(
+      children: [
+        SizedBox(
+          width: stage,
+          height: stage,
+          child: AnimatedBuilder(
+            animation: pulse,
+            builder: (context, child) {
+              final t = pulse.value;
+              final breathe =
+                  speaking ? 1 + 0.025 * math.sin(t * 2 * math.pi) : 1.0;
+              return CustomPaint(
+                painter: _SoundRingsPainter(
+                  progress: t,
+                  active: speaking,
+                  color: aura,
+                  avatarRadius: avatar / 2,
+                ),
+                child: Center(
+                  child: Transform.scale(scale: breathe, child: child),
+                ),
+              );
+            },
+            child: FalciAvatar(falci: falci, size: avatar),
+          ),
+        ),
+        const SizedBox(height: 14),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Flexible(
+              child: Text(falci.name,
+                  style: Theme.of(context).textTheme.headlineSmall,
+                  overflow: TextOverflow.ellipsis),
+            ),
+            const SizedBox(width: 8),
+            _SpeakingBadge(speaking: speaking),
+          ],
+        ),
+        const SizedBox(height: 2),
+        Text(falci.title,
+            style: Theme.of(context)
+                .textTheme
+                .bodySmall
+                ?.copyWith(color: FalcimColors.textDim)),
+        if (wasFree) ...[
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: FalcimColors.surfaceHigh,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Text('Günün falı 🎁',
+                style: Theme.of(context).textTheme.bodySmall),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// "Sesli / konuşuyor" rozeti.
+class _SpeakingBadge extends StatelessWidget {
+  const _SpeakingBadge({required this.speaking});
+
+  final bool speaking;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: FalcimColors.gold.withValues(alpha: 0.15),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: FalcimColors.goldDim),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(speaking ? Icons.graphic_eq : Icons.volume_up,
+              size: 12, color: FalcimColors.gold),
+          const SizedBox(width: 4),
+          Text(speaking ? 'konuşuyor' : 'sesli',
+              style: Theme.of(context)
+                  .textTheme
+                  .bodySmall
+                  ?.copyWith(color: FalcimColors.gold)),
+        ],
+      ),
+    );
+  }
+}
+
+/// Metin falında (ses yok) küçük başlık satırı.
+class _HeaderRow extends StatelessWidget {
+  const _HeaderRow({required this.falci, required this.wasFree});
+
+  final Falci falci;
+  final bool wasFree;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        FalciAvatar(falci: falci, size: 52, glow: false),
+        const SizedBox(width: 12),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(falci.name, style: Theme.of(context).textTheme.titleLarge),
+            Text(falci.title, style: Theme.of(context).textTheme.bodySmall),
+          ],
+        ),
+        const Spacer(),
+        if (wasFree)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: FalcimColors.surfaceHigh,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Text('Günün falı 🎁',
+                style: Theme.of(context).textTheme.bodySmall),
+          ),
+      ],
+    );
+  }
+}
+
+/// Avatardan dışa yayılan, ses çalarken canlanan sonar halkaları.
+class _SoundRingsPainter extends CustomPainter {
+  _SoundRingsPainter({
+    required this.progress,
+    required this.active,
+    required this.color,
+    required this.avatarRadius,
+  });
+
+  final double progress; // 0..1 döngü
+  final bool active;
+  final Color color;
+  final double avatarRadius;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (!active) return;
+    final center = size.center(Offset.zero);
+    final maxR = size.width / 2;
+    const rings = 3;
+    for (var i = 0; i < rings; i++) {
+      final t = (progress + i / rings) % 1.0;
+      final r = avatarRadius + (maxR - avatarRadius) * t;
+      final paint = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.0
+        ..color = color.withValues(alpha: (1 - t) * 0.45);
+      canvas.drawCircle(center, r, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_SoundRingsPainter old) =>
+      old.progress != progress ||
+      old.active != active ||
+      old.color != color;
 }
 
 /// Standart fal sonunda premium'a yönlendiren kart.
