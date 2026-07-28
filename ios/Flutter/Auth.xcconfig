@@ -1,0 +1,16 @@
+// Falcım — kimlik sağlayıcılarının iOS tarafı yapılandırması.
+//
+// Google girişi, yetkilendirme bittiğinde uygulamaya bir URL şemasıyla döner.
+// Şema Info.plist'e derleme zamanında buradan geçer (CFBundleURLTypes).
+//
+// Değer: Google Cloud Console → Credentials → iOS istemcisinin kimliğinin
+// TERS çevrilmiş hâli. Yani `123-abc.apps.googleusercontent.com` kimliği
+// `com.googleusercontent.apps.123-abc` olur.
+//
+// Bu değer gizli DEĞİLDİR — her kurulumda uygulama paketinin içinde taşınır,
+// o yüzden depoda durması sakıncasızdır. Ama YER TUTUCU hâliyle kalırsa
+// iOS'ta Google girişi geri dönüşte sessizce başarısız olur.
+//
+// `--dart-define=GOOGLE_IOS_CLIENT_ID` ile AYNI istemciyi göstermelidir.
+
+GOOGLE_REVERSED_CLIENT_ID = com.googleusercontent.apps.DEGISTIR-BENI

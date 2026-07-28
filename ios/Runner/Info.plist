@@ -21,6 +21,23 @@
 		<string>Fincan fotoğrafını galeriden seçebilmen için erişim gerekir.</string>
 		<key>NSMicrophoneUsageDescription</key>
 		<string>Falcına sesli soru sorabilmen için mikrofon erişimi gerekir.</string>
+		<!-- Google girişi, yetkilendirme bittiğinde uygulamaya bu URL şemasıyla
+		     döner. Şema kayıtlı değilse iOS geri dönüşü teslim etmez ve giriş
+		     sessizce yarım kalır. Değer ios/Flutter/Auth.xcconfig'ten gelir:
+		     Google iOS istemci kimliğinin TERS çevrilmiş hâli. -->
+		<key>CFBundleURLTypes</key>
+		<array>
+			<dict>
+				<key>CFBundleTypeRole</key>
+				<string>Editor</string>
+				<key>CFBundleURLName</key>
+				<string>google-sign-in</string>
+				<key>CFBundleURLSchemes</key>
+				<array>
+					<string>$(GOOGLE_REVERSED_CLIENT_ID)</string>
+				</array>
+			</dict>
+		</array>
 		<key>CFBundleExecutable</key>
 		<string>$(EXECUTABLE_NAME)</string>
 		<key>CFBundleIdentifier</key>

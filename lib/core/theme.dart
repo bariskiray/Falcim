@@ -1,6 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+/// Kullanıcının sistemdeki "hareketi azalt" erişilebilirlik tercihini okur.
+/// Döngüsel/dekoratif animasyonları bu bayrağa göre kapatırız (WCAG reduced-motion).
+extension MotionPreference on BuildContext {
+  bool get reduceMotion => MediaQuery.maybeOf(this)?.disableAnimations ?? false;
+}
+
 /// Falcım renk paleti — gece laciverti zemin üzerine mum ışığı altını.
 abstract final class FalcimColors {
   static const bg = Color(0xFF0F1120);
@@ -12,8 +18,33 @@ abstract final class FalcimColors {
   static const text = Color(0xFFF4EFE6);
   static const textDim = Color(0xFFB7B0A4);
   static const danger = Color(0xFFE07A6B);
+
+  /// `danger` DOLGUSU üzerine yazılacak mürekkep.
+  ///
+  /// Beyaz metin bu somon zeminde yalnız **2.93:1** veriyordu; WCAG AA normal
+  /// metin için 4.5:1 ister. Koyu mürekkep **6.12:1** veriyor ve altın CTA'daki
+  /// `onPrimary` mantığının aynısı: açık marka dolgusu + koyu yazı.
+  ///
+  /// `danger`'ın METİN olarak kullanımı (hata yazısı, çerçeveli "Hesabımı Sil")
+  /// zaten 6.39:1 ile geçiyor — sorun yalnızca dolgu + beyaz eşleşmesindeydi.
+  static const onDanger = Color(0xFF2A0F0A);
+
   static const success = Color(0xFF7BC49A);
 }
+
+/// Diyaloglardaki YIKICI eylem düğmesinin biçimi.
+///
+/// Temadaki `FilledButton` sayfa CTA'sı için `Size.fromHeight(54)` ister ve bu
+/// genişliği SONSUZ yapar. `AlertDialog` böyle bir düğmeyi tek satıra
+/// sığdıramayıp eylemleri alt alta dizer: yıkıcı eylem tam genişlikte en altta,
+/// "Vazgeç" küçük bir yazı olarak üstte kalır — yani güvenli seçenek görsel
+/// olarak ikincilleşir. Genişlik dayatmasını kaldırınca eylemler yan yana
+/// dönüyor ve yükseklik 44pt'lik dokunma hedefi tabanında kalıyor.
+ButtonStyle dangerDialogButtonStyle() => FilledButton.styleFrom(
+  backgroundColor: FalcimColors.danger,
+  foregroundColor: FalcimColors.onDanger,
+  minimumSize: const Size(0, 44),
+);
 
 ThemeData buildFalcimTheme() {
   final base = ThemeData(
@@ -70,6 +101,14 @@ ThemeData buildFalcimTheme() {
         textStyle: body.copyWith(fontSize: 16, fontWeight: FontWeight.w800),
       ),
     ),
+    // Material'ın varsayılan TextButton'ı 40pt yüksekliğinde — dokunma hedefi
+    // tabanı 44pt olduğu için diyalog eylemleri ve satır içi bağlantılar
+    // ölçüyü kıl payı kaçırıyordu.
+    textButtonTheme: TextButtonThemeData(
+      // Yalnızca ölçü: renk ve yazı tipi zaten colorScheme/textTheme'den
+      // geliyordu, onlara dokunmak kuralın istemediği bir değişiklik olurdu.
+      style: TextButton.styleFrom(minimumSize: const Size(64, 44)),
+    ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         foregroundColor: FalcimColors.gold,
@@ -91,8 +130,7 @@ ThemeData buildFalcimTheme() {
         borderRadius: BorderRadius.circular(14),
         borderSide: const BorderSide(color: FalcimColors.gold, width: 1.4),
       ),
-      contentPadding:
-          const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
     ),
     cardTheme: CardThemeData(
       color: FalcimColors.surface,

@@ -5,21 +5,27 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'locale_provider.dart';
 import 'models/falci.dart';
 import 'models/fortune.dart';
 import 'providers.dart';
+import 'tarot_deck.dart';
 
 final falcilarProvider = FutureProvider<List<Falci>>((ref) async {
+  final langCode = ref.watch(localeProvider).languageCode;
   final rows = await ref
       .watch(supabaseProvider)
       .from('falcilar')
-      .select('id, name, title, is_premium, sort, avatar_asset')
+      .select(
+        'id, name, name_en, title, title_en, is_premium, sort, avatar_asset',
+      )
       .order('sort');
-  return rows.map(Falci.fromJson).toList();
+  return rows.map((r) => Falci.fromJson(r, langCode: langCode)).toList();
 });
 
-final fortuneRepositoryProvider =
-    Provider<FortuneRepository>((ref) => FortuneRepository(ref));
+final fortuneRepositoryProvider = Provider<FortuneRepository>(
+  (ref) => FortuneRepository(ref),
+);
 
 class FortuneRepository {
   FortuneRepository(this._ref);
@@ -38,9 +44,13 @@ class FortuneRepository {
     final paths = <String>[];
     for (final (i, photo) in photos.indexed) {
       final ext = photo.path.split('.').last.toLowerCase();
-      final safeExt = ['jpg', 'jpeg', 'png', 'webp', 'heic'].contains(ext) ? ext : 'jpg';
+      final safeExt = ['jpg', 'jpeg', 'png', 'webp', 'heic'].contains(ext)
+          ? ext
+          : 'jpg';
       final path = '$_uid/${DateTime.now().millisecondsSinceEpoch}_$i.$safeExt';
-      await _client.storage.from('fincan-photos').uploadBinary(
+      await _client.storage
+          .from('fincan-photos')
+          .uploadBinary(
             path,
             await photo.readAsBytes(),
             fileOptions: FileOptions(
@@ -57,6 +67,8 @@ class FortuneRepository {
           'falci_id': falciId,
           'photo_paths': paths,
           'is_premium': premium,
+          // Fal içeriğinin ve sesinin dili oluşturulurken sabitlenir.
+          'locale': _ref.read(localeProvider).languageCode,
         })
         .select('id')
         .single();
@@ -67,9 +79,48 @@ class FortuneRepository {
       _client.functions
           .invoke('read-fortune', body: {'fortune_id': fortuneId})
           .catchError((Object e) {
-        debugPrint('read-fortune invoke hatası: $e');
-        return FunctionResponse(status: 500, data: null);
-      }),
+            debugPrint('read-fortune invoke hatası: $e');
+            return FunctionResponse(status: 500, data: null);
+          }),
+    );
+
+    return fortuneId;
+  }
+
+  /// Tarot açılımı kaydı açar ve yorumu tetikler. Kartlar istemcide çekilir
+  /// (rastgelelik ritüeli); backend yalnız yorumlar. Sonuç Realtime ile gelir.
+  Future<String> createTarotReading({
+    required String falciId,
+    required TarotSpread spread,
+    required List<DrawnCard> cards,
+    String? intention,
+    required bool premium,
+  }) async {
+    final trimmed = intention?.trim();
+    final row = await _client
+        .from('fortunes')
+        .insert({
+          'user_id': _uid,
+          'falci_id': falciId,
+          'kind': 'tarot',
+          'spread': spread.id,
+          'cards': cards.map((c) => c.toJson()).toList(),
+          'intention': (trimmed != null && trimmed.isNotEmpty) ? trimmed : null,
+          'is_premium': premium,
+          // Fal içeriğinin ve sesinin dili oluşturulurken sabitlenir.
+          'locale': _ref.read(localeProvider).languageCode,
+        })
+        .select('id')
+        .single();
+    final fortuneId = row['id'] as String;
+
+    unawaited(
+      _client.functions
+          .invoke('read-tarot', body: {'fortune_id': fortuneId})
+          .catchError((Object e) {
+            debugPrint('read-tarot invoke hatası: $e');
+            return FunctionResponse(status: 500, data: null);
+          }),
     );
 
     return fortuneId;
@@ -114,7 +165,9 @@ class FortuneRepository {
   }) async {
     final path =
         '$_uid/$fortuneId/q_${DateTime.now().millisecondsSinceEpoch}.m4a';
-    await _client.storage.from('fal-audio').uploadBinary(
+    await _client.storage
+        .from('fal-audio')
+        .uploadBinary(
           path,
           audioBytes,
           fileOptions: const FileOptions(contentType: 'audio/mp4'),
@@ -133,8 +186,9 @@ class FortuneRepository {
     return AskAnswer(
       questionText: data['question_text'] as String,
       answerText: data['answer_text'] as String,
-      answerAudioUrl:
-          answerPath != null ? await signedAudioUrl(answerPath) : null,
+      answerAudioUrl: answerPath != null
+          ? await signedAudioUrl(answerPath)
+          : null,
       questionsUsed: (data['questions_used'] as num).toInt(),
       freeQuestions: (data['free_questions'] as num).toInt(),
     );
@@ -162,8 +216,9 @@ class AskQuestionException implements Exception {
   final String code;
 }
 
-final profileRepositoryProvider =
-    Provider<ProfileRepository>((ref) => ProfileRepository(ref));
+final profileRepositoryProvider = Provider<ProfileRepository>(
+  (ref) => ProfileRepository(ref),
+);
 
 class ProfileRepository {
   ProfileRepository(this._ref);
@@ -176,11 +231,14 @@ class ProfileRepository {
     required List<String> focusTopics,
   }) async {
     final client = _ref.read(supabaseProvider);
-    await client.from('profiles').update({
-      'display_name': displayName,
-      'birth_date': birthDate?.toIso8601String().split('T').first,
-      'relationship_status': relationshipStatus,
-      'focus_topics': focusTopics,
-    }).eq('id', client.auth.currentUser!.id);
+    await client
+        .from('profiles')
+        .update({
+          'display_name': displayName,
+          'birth_date': birthDate?.toIso8601String().split('T').first,
+          'relationship_status': relationshipStatus,
+          'focus_topics': focusTopics,
+        })
+        .eq('id', client.auth.currentUser!.id);
   }
 }

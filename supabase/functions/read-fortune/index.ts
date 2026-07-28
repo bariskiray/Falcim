@@ -3,10 +3,13 @@ import { adminClient, getUserId } from "../_shared/clients.ts";
 import { corsHeaders, jsonResponse } from "../_shared/cors.ts";
 import {
   buildUserContext,
-  CORE_FALCI_PROMPT,
+  coreFalciPrompt,
   FAL_OUTPUT_SCHEMA,
-  GUARDRAILS_PROMPT,
+  guardrailsPrompt,
   modeDirective,
+  normalizeLocale,
+  personaSystem,
+  readingUserInstruction,
 } from "../_shared/falci_prompt.ts";
 import { textToSpeech } from "../_shared/elevenlabs.ts";
 
@@ -60,6 +63,7 @@ Deno.serve(async (req) => {
   }
 
   const premium = fortune.is_premium === true;
+  const locale = normalizeLocale(fortune.locale);
   let paid = false; // kredi düştüyse iade edebilmek için
   let usedFree = false;
 
@@ -73,11 +77,9 @@ Deno.serve(async (req) => {
       });
     }
     if (usedFree) {
-      // Günlük ücretsiz hak geri verilir
-      await db.from("profiles").update({ last_free_fal_at: null }).eq(
-        "id",
-        userId,
-      );
+      // Ücretsiz hak DOĞRU kaynağa iade edilir (günlük hak ya da reklamla
+      // kazanılmış bonus — hangisi harcandıysa).
+      await db.rpc("refund_free_fal", { p_user: userId, p_ref: fortune_id });
     }
     await db.from("fortunes").update({
       status,
@@ -127,6 +129,14 @@ Deno.serve(async (req) => {
     ]);
     if (!falci) throw new Error("falcı kaydı yok");
 
+    // Dile göre persona ve ses (İngilizce yoksa Türkçe varsayılana düşülür).
+    const persona = locale === "en"
+      ? (falci.persona_prompt_en ?? falci.persona_prompt)
+      : falci.persona_prompt;
+    const voiceId = locale === "en"
+      ? (falci.voice_id_en ?? falci.voice_id)
+      : falci.voice_id;
+
     // 3) Fotoğrafları indir → base64 image blokları
     const imageBlocks: Anthropic.ImageBlockParam[] = [];
     for (const path of (fortune.photo_paths as string[]).slice(0, 3)) {
@@ -167,10 +177,10 @@ Deno.serve(async (req) => {
         format: { type: "json_schema", schema: FAL_OUTPUT_SCHEMA },
       },
       system: [
-        { type: "text", text: CORE_FALCI_PROMPT },
-        { type: "text", text: `PERSONAN:\n${falci.persona_prompt}` },
-        { type: "text", text: GUARDRAILS_PROMPT },
-        { type: "text", text: modeDirective(premium) },
+        { type: "text", text: coreFalciPrompt(locale) },
+        { type: "text", text: personaSystem(locale, persona) },
+        { type: "text", text: guardrailsPrompt(locale) },
+        { type: "text", text: modeDirective(premium, locale) },
       ],
       messages: [
         {
@@ -185,8 +195,8 @@ Deno.serve(async (req) => {
                   birthDate: profile?.birth_date,
                   relationshipStatus: profile?.relationship_status,
                   focusTopics: profile?.focus_topics,
-                })
-              }\n\nFincan fotoğraflarına bak ve falını anlat.`,
+                }, locale)
+              }\n\n${readingUserInstruction(locale)}`,
             },
           ],
         },
@@ -218,10 +228,7 @@ Deno.serve(async (req) => {
         });
       }
       if (usedFree) {
-        await db.from("profiles").update({ last_free_fal_at: null }).eq(
-          "id",
-          userId,
-        );
+        await db.rpc("refund_free_fal", { p_user: userId, p_ref: fortune_id });
       }
       await db.from("fortunes").update({
         status: "rejected",
@@ -237,7 +244,7 @@ Deno.serve(async (req) => {
     let durationSec: number | null = null;
     if (premium) {
       try {
-        const tts = await textToSpeech(fal.tts_metni, falci.voice_id);
+        const tts = await textToSpeech(fal.tts_metni, voiceId, locale);
         audioPath = `${userId}/${fortune_id}/reading.mp3`;
         const { error: upErr } = await db.storage
           .from("fal-audio")

@@ -1,18 +1,17 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { adminClient, getUserId } from "../_shared/clients.ts";
 import { corsHeaders, jsonResponse } from "../_shared/cors.ts";
-import { GUARDRAILS_PROMPT } from "../_shared/falci_prompt.ts";
+import {
+  guardrailsPrompt,
+  normalizeLocale,
+  personaSystem,
+  qaContext,
+  qaPrompt,
+} from "../_shared/falci_prompt.ts";
 import { speechToText, textToSpeech } from "../_shared/elevenlabs.ts";
 
 const FREE_QUESTIONS_PREMIUM = 3;
 const FREE_QUESTIONS_PLAIN = 1;
-
-const QA_PROMPT =
-  `Kullanıcı az önce anlattığın kahve falı hakkında sesli soru soruyor.
-- Cevabın üç yüz elli ile yedi yüz karakter arasında, konuşma dilinde ve personana uygun olsun; sesli okunacak (emoji, markdown, parantez yok; rakamları yazıyla yaz).
-- Falın bağlamıyla tutarlı kal; anlattığın sembollere atıf yapabilirsin.
-- Yeni ve büyük kehanetler uydurma; mevcut falı derinleştir, soruya odaklan.
-- Soru fal dışıysa (genel sohbet), kısaca ve tatlı bir dille falına geri getir.`;
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
@@ -43,6 +42,8 @@ Deno.serve(async (req) => {
   if (!fortune) return jsonResponse({ error: "fal bulunamadı" }, 404);
 
   const premium = fortune.is_premium === true;
+  const locale = normalizeLocale(fortune.locale);
+  const kind = (fortune.kind ?? "coffee") as "coffee" | "tarot";
   const freeLimit = premium ? FREE_QUESTIONS_PREMIUM : FREE_QUESTIONS_PLAIN;
   const questionNo = (fortune.questions_used as number) + 1;
   const needsCredit = fortune.questions_used >= freeLimit;
@@ -73,6 +74,7 @@ Deno.serve(async (req) => {
     const questionText = await speechToText(
       new Uint8Array(await audioBlob.arrayBuffer()),
       audioBlob.type || "audio/mp4",
+      locale,
     );
     if (!questionText) throw new Error("soru çözümlenemedi");
 
@@ -85,6 +87,14 @@ Deno.serve(async (req) => {
         .order("created_at", { ascending: true }),
     ]);
     if (!falci) throw new Error("falcı kaydı yok");
+
+    // Dile göre persona ve ses (İngilizce yoksa Türkçe varsayılana düşülür).
+    const persona = locale === "en"
+      ? (falci.persona_prompt_en ?? falci.persona_prompt)
+      : falci.persona_prompt;
+    const voiceId = locale === "en"
+      ? (falci.voice_id_en ?? falci.voice_id)
+      : falci.voice_id;
 
     const falJson = fortune.fal_json as {
       tts_metni: string;
@@ -111,16 +121,10 @@ Deno.serve(async (req) => {
       thinking: { type: "adaptive" },
       output_config: { effort: "low" },
       system: [
-        { type: "text", text: `PERSONAN:\n${falci.persona_prompt}` },
-        { type: "text", text: GUARDRAILS_PROMPT },
-        {
-          type: "text",
-          text: `ANLATTIĞIN FAL (bağlam):\n${falJson.tts_metni}\n\nGÖRDÜĞÜN SEMBOLLER:\n${
-            falJson.semboller.map((s) => `- ${s.sembol} (${s.konum}): ${s.anlam}`)
-              .join("\n")
-          }`,
-        },
-        { type: "text", text: QA_PROMPT },
+        { type: "text", text: personaSystem(locale, persona) },
+        { type: "text", text: guardrailsPrompt(locale) },
+        { type: "text", text: qaContext(locale, falJson.tts_metni, falJson.semboller, kind) },
+        { type: "text", text: qaPrompt(locale, kind) },
       ],
       messages,
     });
@@ -138,7 +142,7 @@ Deno.serve(async (req) => {
     let answerAudioPath: string | null = null;
     if (premium) {
       try {
-        const tts = await textToSpeech(answerText, falci.voice_id);
+        const tts = await textToSpeech(answerText, voiceId, locale);
         answerAudioPath = `${userId}/${fortune_id}/a_${Date.now()}.mp3`;
         const { error: upErr } = await db.storage
           .from("fal-audio")

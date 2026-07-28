@@ -47,3 +47,6 @@ app.*.map.json
 # Supabase
 supabase/.temp/
 supabase/functions/.env
+
+# Supabase CLI config.toml env(...) yer tutucuları (kök .env)
+/.env

@@ -29,6 +29,15 @@ dependencies:
   intl: ^0.20.2
   path_provider: ^2.1.6
   share_plus: ^13.2.1
+  shared_preferences: ^2.3.0
+  # Paywall'daki zorunlu yasal bağlantılar (Kullanım Koşulları / Gizlilik)
+  url_launcher: ^6.3.1
+  # Hesap koruma (anonim → kalıcı kimlik). Apple, sosyal giriş sunan
+  # uygulamalarda Sign in with Apple'ı ZORUNLU tutar (Yönerge 4.8).
+  sign_in_with_apple: ^7.0.1
+  google_sign_in: ^7.2.0
+  # Apple kimlik akışında nonce'un SHA-256 özeti için
+  crypto: ^3.0.6
 
 dev_dependencies:
   flutter_test:
@@ -39,10 +48,13 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  generate: true
 
   assets:
     - assets/images/
     - assets/lottie/
+    # 22 Majör Arkana — Rider–Waite–Smith (1909, kamu malı). Bkz. assets/tarot/README.md
+    - assets/tarot/
 
 # Uygulama ikonu: flutter pub run flutter_launcher_icons
 flutter_launcher_icons:
@@ -55,9 +67,14 @@ flutter_launcher_icons:
   adaptive_icon_foreground: "assets/branding/icon_foreground.png"
 
 # Açılış ekranı: dart run flutter_native_splash:create
+# Native açılış, uygulama içi splash ile aynı fotoğrafı tam ekran gösterir;
+# logotip uygulama içi splash'ta belirir (kesintisiz geçiş).
 flutter_native_splash:
-  color: "#12152B"
-  image: "assets/branding/splash.png"
+  # color ile birlikte verilirse background_image yok sayılır — yalnız görsel.
+  # Görsel telefon en-boy oranına (945x2048) kırpıldı; storyboard scaleToFill
+  # kullandığı için oran uymazsa esneme olur.
+  background_image: "assets/branding/splash_bg.png"
   android_12:
-    color: "#12152B"
-    image: "assets/branding/splash.png"
+    # Android 12+ ikon-merkezli splash API'si kullanır (arka plan görseli yok).
+    color: "#0F1120"
+    image: "assets/branding/icon_foreground.png"

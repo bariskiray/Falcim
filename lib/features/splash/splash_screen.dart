@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../core/l10n.dart';
 import '../../core/providers.dart';
 import '../../core/theme.dart';
 import '../paywall/purchase_service.dart';
@@ -22,11 +23,16 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
   @override
   void initState() {
     super.initState();
-    _bootstrap();
+    // Localizations gibi inherited widget'lara (context.l10n) initState
+    // tamamlanmadan erişilemez; bootstrap'ı ilk kareden sonra çalıştır.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _bootstrap();
+    });
   }
 
   Future<void> _bootstrap() async {
     setState(() => _error = null);
+    final l10n = context.l10n;
     final client = ref.read(supabaseProvider);
     try {
       if (client.auth.currentSession == null) {
@@ -43,64 +49,116 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
           .maybeSingle();
 
       if (!mounted) return;
-      final onboarded = row != null &&
-          (row['display_name'] as String?)?.isNotEmpty == true;
+      final onboarded =
+          row != null && (row['display_name'] as String?)?.isNotEmpty == true;
       context.go(onboarded ? '/home' : '/onboarding');
     } on AuthException catch (e) {
-      setState(() => _error = 'Bağlantı kurulamadı: ${e.message}');
+      setState(() => _error = l10n.splashAuthError(e.message));
     } catch (_) {
-      setState(() => _error = 'Bağlantı kurulamadı. İnternetini kontrol et.');
+      setState(() => _error = l10n.splashConnError);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text('☕', style: const TextStyle(fontSize: 64))
-                .animate(onPlay: (c) => c.repeat(reverse: true))
-                .scale(
-                  begin: const Offset(0.94, 0.94),
-                  end: const Offset(1.06, 1.06),
-                  duration: 1200.ms,
-                  curve: Curves.easeInOut,
-                ),
-            const SizedBox(height: 16),
-            Text('Falcım',
-                style: Theme.of(context).textTheme.displayMedium?.copyWith(
-                      color: FalcimColors.gold,
-                      letterSpacing: 2,
-                    )),
-            const SizedBox(height: 8),
-            Text('Fincanın dile gelsin',
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: FalcimColors.textDim,
-                    )),
-            const SizedBox(height: 40),
-            if (_error == null)
-              const SizedBox(
-                width: 28,
-                height: 28,
-                child: CircularProgressIndicator(strokeWidth: 2.5),
-              )
-            else ...[
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 40),
-                child: Text(_error!,
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.bodyMedium),
-              ),
-              const SizedBox(height: 16),
-              TextButton(
-                onPressed: _bootstrap,
-                child: const Text('Tekrar dene'),
+    // Marka bloğu (logotip + slogan) — görselin alt yarısındaki sakin
+    // karanlıkta, fincanın hemen altında durur.
+    Widget brand = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          'Falcım',
+          style: Theme.of(context).textTheme.displayLarge?.copyWith(
+            color: FalcimColors.gold,
+            letterSpacing: 3,
+            shadows: [
+              Shadow(
+                color: FalcimColors.gold.withValues(alpha: 0.35),
+                blurRadius: 24,
               ),
             ],
-          ],
+          ),
         ),
+        const SizedBox(height: 10),
+        Text(
+          context.l10n.splashTagline,
+          textAlign: TextAlign.center,
+          style: Theme.of(
+            context,
+          ).textTheme.bodyLarge?.copyWith(color: FalcimColors.text),
+        ),
+      ],
+    );
+    // Tek seferlik yumuşak giriş; hareket kısıtlıysa doğrudan görünür.
+    if (!context.reduceMotion) {
+      brand = brand
+          .animate()
+          .fadeIn(duration: 700.ms, curve: Curves.easeOut)
+          .slideY(begin: 0.16, end: 0, duration: 700.ms, curve: Curves.easeOut);
+    }
+
+    return Scaffold(
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          // Tam ekran atmosferik zemin; yüklenemezse düz gece laciverti kalır.
+          Image.asset(
+            'assets/images/splash_bg.webp',
+            fit: BoxFit.cover,
+            excludeFromSemantics: true,
+            errorBuilder: (_, _, _) => const SizedBox.shrink(),
+          ),
+          // Alt yarıyı koyulaştıran scrim — logotip ve durum metni okunur kalsın.
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  FalcimColors.bg.withValues(alpha: 0.0),
+                  FalcimColors.bg.withValues(alpha: 0.18),
+                  FalcimColors.bg.withValues(alpha: 0.90),
+                ],
+                // Fincan bölgesi aydınlık kalsın; koyulaşma metnin başladığı
+                // alt bantta olsun.
+                stops: const [0.0, 0.60, 0.80],
+              ),
+            ),
+          ),
+          SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 32),
+              child: Column(
+                children: [
+                  // Görselin öznesi (ay + fincan + kartlar) üstte nefes alsın;
+                  // marka bloğu onların ALTINDA kalsın, üstlerine binmesin.
+                  const Spacer(flex: 5),
+                  brand,
+                  const SizedBox(height: 32),
+                  if (_error == null)
+                    const SizedBox(
+                      width: 28,
+                      height: 28,
+                      child: CircularProgressIndicator(strokeWidth: 2.5),
+                    )
+                  else ...[
+                    Text(
+                      _error!,
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.bodyMedium,
+                    ),
+                    const SizedBox(height: 12),
+                    TextButton(
+                      onPressed: _bootstrap,
+                      child: Text(context.l10n.commonRetry),
+                    ),
+                  ],
+                  const Spacer(flex: 1),
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -8,6 +8,7 @@ import 'package:just_audio/just_audio.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 
+import '../../core/l10n.dart';
 import '../../core/models/fortune.dart';
 import '../../core/repositories.dart';
 import '../../core/theme.dart';
@@ -59,8 +60,9 @@ class _QuestionSheetState extends ConsumerState<QuestionSheet> {
 
   Future<void> _loadHistory() async {
     try {
-      final msgs =
-          await ref.read(fortuneRepositoryProvider).messages(widget.fortune.id);
+      final msgs = await ref
+          .read(fortuneRepositoryProvider)
+          .messages(widget.fortune.id);
       if (mounted) {
         setState(() {
           _messages = msgs;
@@ -90,15 +92,17 @@ class _QuestionSheetState extends ConsumerState<QuestionSheet> {
       await _finishRecording();
       return;
     }
+    final l10n = context.l10n;
     if (!await _recorder.hasPermission()) {
       setState(() {
         _state = _AskState.error;
-        _errorText = 'Mikrofon izni gerekli. Ayarlardan izin verebilirsin.';
+        _errorText = l10n.qMicPermission;
       });
       return;
     }
     final dir = await getTemporaryDirectory();
-    final path = '${dir.path}/soru_${DateTime.now().millisecondsSinceEpoch}.m4a';
+    final path =
+        '${dir.path}/soru_${DateTime.now().millisecondsSinceEpoch}.m4a';
     await _recorder.start(
       const RecordConfig(encoder: AudioEncoder.aacLc, sampleRate: 44100),
       path: path,
@@ -114,6 +118,7 @@ class _QuestionSheetState extends ConsumerState<QuestionSheet> {
   }
 
   Future<void> _finishRecording() async {
+    final l10n = context.l10n;
     final path = await _recorder.stop();
     if (path == null) {
       setState(() => _state = _AskState.idle);
@@ -122,10 +127,9 @@ class _QuestionSheetState extends ConsumerState<QuestionSheet> {
     setState(() => _state = _AskState.thinking);
     try {
       final bytes = await File(path).readAsBytes();
-      final answer = await ref.read(fortuneRepositoryProvider).askQuestion(
-            fortuneId: widget.fortune.id,
-            audioBytes: bytes,
-          );
+      final answer = await ref
+          .read(fortuneRepositoryProvider)
+          .askQuestion(fortuneId: widget.fortune.id, audioBytes: bytes);
       if (!mounted) return;
       setState(() {
         _questionsUsed = answer.questionsUsed;
@@ -156,17 +160,16 @@ class _QuestionSheetState extends ConsumerState<QuestionSheet> {
       setState(() {
         _state = _AskState.error;
         _errorText = switch (e.code) {
-          'premium_required' =>
-            'Standart falda 1 soru hakkın var. Sesli ve 3 soru için Premium fal baktır.',
-          'no_credit' => 'Ek soru için kredin yok. Kredi paketlerine göz at.',
-          _ => 'Sorun çözümlenemedi, tekrar dener misin?',
+          'premium_required' => l10n.qErrPremiumRequired,
+          'no_credit' => l10n.qErrNoCredit,
+          _ => l10n.qErrCouldntResolve,
         };
       });
     } catch (_) {
       if (!mounted) return;
       setState(() {
         _state = _AskState.error;
-        _errorText = 'Bir sorun oldu, tekrar dener misin?';
+        _errorText = l10n.qErrSomething;
       });
     }
   }
@@ -181,9 +184,12 @@ class _QuestionSheetState extends ConsumerState<QuestionSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final remainingFree = (_freeQuestions - _questionsUsed).clamp(0, 99);
     return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      padding: EdgeInsets.only(
+        bottom: MediaQuery.of(context).viewInsets.bottom,
+      ),
       child: SizedBox(
         height: MediaQuery.of(context).size.height * 0.72,
         child: Column(
@@ -201,15 +207,17 @@ class _QuestionSheetState extends ConsumerState<QuestionSheet> {
               padding: const EdgeInsets.all(16),
               child: Column(
                 children: [
-                  Text('Falcına Sor',
-                      style: Theme.of(context).textTheme.headlineSmall),
+                  Text(
+                    l10n.qTitle,
+                    style: Theme.of(context).textTheme.headlineSmall,
+                  ),
                   const SizedBox(height: 4),
                   Text(
                     remainingFree > 0
-                        ? 'Bu fal için $remainingFree soru hakkın var'
+                        ? l10n.qRemaining(remainingFree)
                         : _premium
-                            ? 'Ek her soru bir kredi'
-                            : 'Ek soru Premium falda',
+                        ? l10n.qEachExtraCredit
+                        : l10n.qExtraInPremium,
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ],
@@ -219,45 +227,44 @@ class _QuestionSheetState extends ConsumerState<QuestionSheet> {
               child: _loadingHistory
                   ? const Center(child: CircularProgressIndicator())
                   : _messages.isEmpty
-                      ? Center(
-                          child: Padding(
-                            padding: const EdgeInsets.all(32),
-                            child: Text(
-                              'Mikrofona dokun, sorunu sesli sor:\n'
-                              '"Aşk hayatım ne olacak?"\n"O iş olacak mı?"',
-                              textAlign: TextAlign.center,
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .bodyLarge
-                                  ?.copyWith(color: FalcimColors.textDim),
-                            ),
-                          ),
-                        )
-                      : ListView.builder(
-                          controller: _scrollController,
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                          itemCount: _messages.length,
-                          itemBuilder: (context, i) =>
-                              _MessageBubble(_messages[i]),
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(32),
+                        child: Text(
+                          l10n.qEmptyHint,
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.bodyLarge
+                              ?.copyWith(color: FalcimColors.textDim),
                         ),
+                      ),
+                    )
+                  : ListView.builder(
+                      controller: _scrollController,
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      itemCount: _messages.length,
+                      itemBuilder: (context, i) => _MessageBubble(_messages[i]),
+                    ),
             ),
             if (_errorText != null)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 24),
-                child: Text(_errorText!,
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context)
-                        .textTheme
-                        .bodySmall
-                        ?.copyWith(color: FalcimColors.danger)),
+                child: Text(
+                  _errorText!,
+                  textAlign: TextAlign.center,
+                  style: Theme.of(
+                    context,
+                  ).textTheme.bodySmall?.copyWith(color: FalcimColors.danger),
+                ),
               ),
             Padding(
               padding: const EdgeInsets.all(20),
               child: Column(
                 children: [
                   if (_state == _AskState.thinking) ...[
-                    Text('Falcın düşünüyor...',
-                        style: Theme.of(context).textTheme.bodyMedium),
+                    Text(
+                      l10n.qThinking,
+                      style: Theme.of(context).textTheme.bodyMedium,
+                    ),
                     const SizedBox(height: 12),
                     const SizedBox(
                       width: 120,
@@ -266,42 +273,40 @@ class _QuestionSheetState extends ConsumerState<QuestionSheet> {
                   ] else
                     GestureDetector(
                       onTap: _toggleRecording,
-                      child: Container(
-                        width: 76,
-                        height: 76,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: _state == _AskState.recording
-                              ? FalcimColors.danger
-                              : FalcimColors.gold,
-                        ),
-                        child: Icon(
-                          _state == _AskState.recording
-                              ? Icons.stop
-                              : Icons.mic,
-                          size: 36,
-                          color: const Color(0xFF241A05),
-                        ),
-                      )
-                          .animate(
-                            target: _state == _AskState.recording ? 1 : 0,
-                            onPlay: (c) => c.repeat(reverse: true),
-                          )
-                          .scale(
-                            begin: const Offset(1, 1),
-                            end: const Offset(1.12, 1.12),
-                            duration: 500.ms,
-                          ),
+                      child:
+                          Container(
+                                width: 76,
+                                height: 76,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: _state == _AskState.recording
+                                      ? FalcimColors.danger
+                                      : FalcimColors.gold,
+                                ),
+                                child: Icon(
+                                  _state == _AskState.recording
+                                      ? Icons.stop
+                                      : Icons.mic,
+                                  size: 36,
+                                  color: const Color(0xFF241A05),
+                                ),
+                              )
+                              .animate(
+                                target: _state == _AskState.recording ? 1 : 0,
+                                onPlay: (c) => c.repeat(reverse: true),
+                              )
+                              .scale(
+                                begin: const Offset(1, 1),
+                                end: const Offset(1.12, 1.12),
+                                duration: 500.ms,
+                              ),
                     ),
                   const SizedBox(height: 8),
-                  Text(
-                    switch (_state) {
-                      _AskState.recording => 'Dinliyorum... bitince dokun',
-                      _AskState.thinking => '',
-                      _ => 'Dokun ve sor',
-                    },
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
+                  Text(switch (_state) {
+                    _AskState.recording => l10n.qListening,
+                    _AskState.thinking => '',
+                    _ => l10n.qTapToAsk,
+                  }, style: Theme.of(context).textTheme.bodySmall),
                 ],
               ),
             ),
@@ -326,7 +331,8 @@ class _MessageBubble extends StatelessWidget {
         margin: const EdgeInsets.only(bottom: 10),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         constraints: BoxConstraints(
-            maxWidth: MediaQuery.of(context).size.width * 0.78),
+          maxWidth: MediaQuery.of(context).size.width * 0.78,
+        ),
         decoration: BoxDecoration(
           color: isFalci ? FalcimColors.surface : FalcimColors.surfaceHigh,
           borderRadius: BorderRadius.only(
@@ -339,8 +345,10 @@ class _MessageBubble extends StatelessWidget {
               ? Border.all(color: FalcimColors.goldDim.withValues(alpha: 0.4))
               : null,
         ),
-        child: Text(message.text,
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(height: 1.4)),
+        child: Text(
+          message.text,
+          style: Theme.of(context).textTheme.bodyMedium?.copyWith(height: 1.4),
+        ),
       ),
     );
   }

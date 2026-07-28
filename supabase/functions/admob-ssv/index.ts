@@ -144,16 +144,18 @@ Deno.serve(async (req) => {
     return jsonResponse({ ok: true, skipped: "daily_cap" });
   }
 
+  // Ödül KREDİ DEĞİL, ekstra STANDART (yazılı) fal hakkıdır.
+  // 1 kredi = 1 sesli fal ≈ $0.48 COGS; ödüllü reklam geliri ≈ $0.01 →
+  // reklam başına kredi vermek izleme başına ~-$0.47 zarardı. Standart fal
+  // ≈ $0.08: huniyi besleyen kabul edilebilir sübvansiyon.
   // transaction_id → idempotent ref
-  const { error } = await db.rpc("grant_credit", {
+  const { error } = await db.rpc("grant_free_fal", {
     p_user: userId,
-    p_amount: 1,
-    p_reason: "reward_ad",
     p_ref: `admob:${txId}`,
   });
   if (error) {
     // 500 → AdMob SSV callback'i yeniden dener
-    console.error("grant_credit (reward_ad) hatası:", error.message);
+    console.error("grant_free_fal (reward_ad) hatası:", error.message);
     return jsonResponse({ error: "grant_failed" }, 500);
   }
 

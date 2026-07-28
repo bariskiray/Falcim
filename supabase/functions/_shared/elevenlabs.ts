@@ -21,6 +21,7 @@ export interface TtsResult {
 export async function textToSpeech(
   text: string,
   voiceId: string,
+  languageCode = "tr",
 ): Promise<TtsResult> {
   const res = await fetch(
     `${ELEVEN_BASE}/text-to-speech/${voiceId}/with-timestamps?output_format=mp3_44100_128`,
@@ -33,7 +34,7 @@ export async function textToSpeech(
       body: JSON.stringify({
         text,
         model_id: "eleven_flash_v2_5",
-        language_code: "tr",
+        language_code: languageCode,
         voice_settings: { stability: 0.5, similarity_boost: 0.75 },
       }),
     },
@@ -102,14 +103,15 @@ function sentenceTimings(
   return sentences;
 }
 
-/** Scribe ile ses → metin (Türkçe). */
+/** Scribe ile ses → metin (dil koduna göre). */
 export async function speechToText(
   audioBytes: Uint8Array,
   mimeType: string,
+  languageCode = "tr",
 ): Promise<string> {
   const form = new FormData();
   form.append("model_id", "scribe_v1");
-  form.append("language_code", "tr");
+  form.append("language_code", languageCode);
   form.append(
     "file",
     new Blob([audioBytes as BlobPart], { type: mimeType }),

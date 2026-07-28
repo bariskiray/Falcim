@@ -23,6 +23,5 @@ abstract final class Env {
 
   /// `supabase start` çıktısındaki lokal publishable anahtar — tüm lokal
   /// kurulumlarda aynı olan paylaşımlı varsayılandır, gizli değildir.
-  static const _localAnonKey =
-      'sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH';
+  static const _localAnonKey = 'sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH';
 }

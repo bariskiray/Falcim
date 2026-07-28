@@ -1,19 +1,16 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../core/l10n.dart';
 import '../../core/providers.dart';
 import '../../core/repositories.dart';
 import '../../core/theme.dart';
-
-const _slots = [
-  ('Fincanın içi', 'Telvenin göründüğü açıdan', true),
-  ('Fincan yandan', 'Kenar desenleri için', false),
-  ('Tabak', 'Tabağa yapışan telve', false),
-];
+import '../../shared/widgets.dart';
 
 class CaptureScreen extends ConsumerStatefulWidget {
   const CaptureScreen({super.key, required this.falciId});
@@ -31,6 +28,7 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
   bool _premium = false;
 
   Future<void> _pick(int slot) async {
+    final l10n = context.l10n;
     final source = await showModalBottomSheet<ImageSource>(
       context: context,
       builder: (context) => SafeArea(
@@ -38,15 +36,19 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
-              leading: const Icon(Icons.photo_camera_outlined,
-                  color: FalcimColors.gold),
-              title: const Text('Fotoğraf çek'),
+              leading: const Icon(
+                Icons.photo_camera_outlined,
+                color: FalcimColors.gold,
+              ),
+              title: Text(l10n.capTakePhoto),
               onTap: () => Navigator.pop(context, ImageSource.camera),
             ),
             ListTile(
-              leading: const Icon(Icons.photo_library_outlined,
-                  color: FalcimColors.gold),
-              title: const Text('Galeriden seç'),
+              leading: const Icon(
+                Icons.photo_library_outlined,
+                color: FalcimColors.gold,
+              ),
+              title: Text(l10n.capChooseGallery),
               onTap: () => Navigator.pop(context, ImageSource.gallery),
             ),
           ],
@@ -66,17 +68,18 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
       if (photo != null) setState(() => _photos[slot] = photo);
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-              content: Text('Fotoğraf alınamadı. Kamera iznini kontrol et.')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l10n.capPhotoError)));
       }
     }
   }
 
   Future<void> _submit(bool premium) async {
+    final l10n = context.l10n;
     final photos = _photos.whereType<XFile>().toList();
     if (photos.isEmpty) return;
+    HapticFeedback.mediumImpact();
     setState(() => _submitting = true);
     try {
       final fortuneId = await ref
@@ -90,31 +93,31 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
     } catch (_) {
       if (mounted) {
         setState(() => _submitting = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Gönderilemedi, tekrar dene.')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l10n.capSubmitError)));
       }
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final slots = <(String, String, bool)>[
+      (l10n.capSlot1Title, l10n.capSlot1Hint, true),
+      (l10n.capSlot2Title, l10n.capSlot2Hint, false),
+      (l10n.capSlot3Title, l10n.capSlot3Hint, false),
+    ];
     final hasRequired = _photos[0] != null;
     final profile = ref.watch(profileProvider).value;
     final credits = profile?.credits ?? 0;
-    // Günlük ücretsiz hak bugün kullanıldı mı (yerel gün yaklaşımı)?
-    final lastFree = profile?.lastFreeFalAt?.toLocal();
-    final now = DateTime.now();
-    final dailyFreeUsed = lastFree != null &&
-        lastFree.year == now.year &&
-        lastFree.month == now.month &&
-        lastFree.day == now.day;
-    // Standart fal yalnız günlük hak varsa; hak yoksa premium'a yönlendir.
-    final canUseDuz = !dailyFreeUsed;
+    // Standart fal yalnız ücretsiz hak varsa (günlük hak ya da reklamla
+    // kazanılmış bonus); hak yoksa premium'a yönlendir.
+    final canUseDuz = profile?.hasFreeStandardFal ?? true;
     final effectivePremium = _premium || !canUseDuz;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Fincanını Göster')),
+      appBar: AppBar(title: Text(l10n.capTitle)),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(20),
@@ -125,19 +128,21 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Fincanını hazırla ✨',
-                        style: Theme.of(context).textTheme.titleLarge),
+                    Text(
+                      l10n.capPrepareTitle,
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
                     const SizedBox(height: 10),
-                    const _Step(no: '1', text: 'Kahveni bitir, fincanı tabağa ters kapat.'),
-                    const _Step(no: '2', text: 'Birkaç dakika soğumasını bekle — telve desenini çizsin.'),
-                    const _Step(no: '3', text: 'Fincanı aç, bol ışıkta net fotoğraflar çek.'),
+                    _Step(no: '1', text: l10n.capStep1),
+                    _Step(no: '2', text: l10n.capStep2),
+                    _Step(no: '3', text: l10n.capStep3),
                   ],
                 ),
               ),
             ),
             const SizedBox(height: 20),
             ...List.generate(3, (i) {
-              final (title, hint, required) = _slots[i];
+              final (title, hint, required) = slots[i];
               return Padding(
                 padding: const EdgeInsets.only(bottom: 12),
                 child: _PhotoSlot(
@@ -155,25 +160,27 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
             const SizedBox(height: 12),
 
             // ---- Fal türü seçimi ----
-            Text('Fal türünü seç',
-                style: Theme.of(context).textTheme.titleMedium),
+            Text(
+              l10n.capChooseType,
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
             const SizedBox(height: 10),
-            _ModeCard(
-              title: 'Standart Fal',
-              subtitle: 'Yazılı ve kısa · 1 soru',
-              badge: 'Ücretsiz',
-              icon: '📜',
+            ReadingModeCard(
+              title: l10n.capStandardTitle,
+              subtitle: l10n.capStandardSubtitle,
+              badge: l10n.capBadgeFree,
+              icon: Icons.article_outlined,
               selected: !effectivePremium,
               enabled: canUseDuz,
-              disabledHint: 'Bugünkü ücretsiz hakkın kullanıldı',
+              disabledHint: l10n.capDailyUsedHint,
               onTap: canUseDuz ? () => setState(() => _premium = false) : null,
             ),
             const SizedBox(height: 10),
-            _ModeCard(
-              title: 'Premium Fal',
-              subtitle: 'Sesli anlatım · 3 soru · krediyle uzatılır',
-              badge: '1 kredi',
-              icon: '🔮',
+            ReadingModeCard(
+              title: l10n.capPremiumTitle,
+              subtitle: l10n.capPremiumSubtitle,
+              badge: l10n.capBadge1Credit,
+              icon: Icons.graphic_eq,
               selected: effectivePremium,
               enabled: true,
               highlight: true,
@@ -185,12 +192,17 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
                 padding: const EdgeInsets.only(top: 8),
                 child: Row(
                   children: [
-                    const Icon(Icons.info_outline,
-                        size: 16, color: FalcimColors.gold),
+                    const Icon(
+                      Icons.info_outline,
+                      size: 16,
+                      color: FalcimColors.gold,
+                    ),
                     const SizedBox(width: 6),
                     Expanded(
-                      child: Text('Premium için kredin yok. Gönderince kredi al.',
-                          style: Theme.of(context).textTheme.bodySmall),
+                      child: Text(
+                        l10n.capNoCreditHint,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
                     ),
                   ],
                 ),
@@ -198,127 +210,31 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
             const SizedBox(height: 16),
 
             FilledButton(
-              onPressed:
-                  hasRequired && !_submitting ? () => _submit(effectivePremium) : null,
+              onPressed: hasRequired && !_submitting
+                  ? () => _submit(effectivePremium)
+                  : null,
               child: _submitting
                   ? const SizedBox(
                       width: 22,
                       height: 22,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : Text(effectivePremium
-                      ? 'Premium Falımı Gönder 🔮'
-                      : 'Standart Falımı Gönder 📜'),
+                  : Text(
+                      effectivePremium
+                          ? l10n.capSendPremium
+                          : l10n.capSendStandard,
+                    ),
             ),
             if (!hasRequired)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
-                child: Text('Fincanın içinin fotoğrafı zorunlu.',
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.bodySmall),
+                child: Text(
+                  l10n.capRequiredPhoto,
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
               ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ModeCard extends StatelessWidget {
-  const _ModeCard({
-    required this.title,
-    required this.subtitle,
-    required this.badge,
-    required this.icon,
-    required this.selected,
-    required this.enabled,
-    required this.disabledHint,
-    required this.onTap,
-    this.highlight = false,
-  });
-
-  final String title;
-  final String subtitle;
-  final String badge;
-  final String icon;
-  final bool selected;
-  final bool enabled;
-  final bool highlight;
-  final String disabledHint;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final borderColor = !enabled
-        ? FalcimColors.surfaceHigh
-        : selected
-            ? FalcimColors.gold
-            : FalcimColors.surfaceHigh;
-    return Opacity(
-      opacity: enabled ? 1 : 0.5,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(18),
-        child: Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: FalcimColors.surface,
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: borderColor, width: selected ? 1.5 : 1),
-          ),
-          child: Row(
-            children: [
-              Text(icon, style: const TextStyle(fontSize: 26)),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Text(title,
-                            style: Theme.of(context).textTheme.titleMedium),
-                        if (highlight) ...[
-                          const SizedBox(width: 6),
-                          const Text('✨', style: TextStyle(fontSize: 14)),
-                        ],
-                      ],
-                    ),
-                    Text(
-                      enabled || disabledHint.isEmpty ? subtitle : disabledHint,
-                      style: Theme.of(context)
-                          .textTheme
-                          .bodySmall
-                          ?.copyWith(color: FalcimColors.textDim),
-                    ),
-                  ],
-                ),
-              ),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: highlight ? FalcimColors.gold : FalcimColors.surfaceHigh,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Text(badge,
-                    style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                        color: highlight
-                            ? const Color(0xFF241A05)
-                            : FalcimColors.text)),
-              ),
-              const SizedBox(width: 6),
-              Icon(
-                selected
-                    ? Icons.radio_button_checked
-                    : Icons.radio_button_unchecked,
-                color: selected ? FalcimColors.gold : FalcimColors.textDim,
-                size: 22,
-              ),
-            ],
-          ),
         ),
       ),
     );
@@ -341,15 +257,19 @@ class _Step extends StatelessWidget {
           CircleAvatar(
             radius: 11,
             backgroundColor: FalcimColors.goldDim,
-            child: Text(no,
-                style: const TextStyle(
-                    fontSize: 12,
-                    color: Colors.black,
-                    fontWeight: FontWeight.bold)),
+            child: Text(
+              no,
+              style: const TextStyle(
+                fontSize: 12,
+                color: Colors.black,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
           ),
           const SizedBox(width: 10),
           Expanded(
-              child: Text(text, style: Theme.of(context).textTheme.bodyMedium)),
+            child: Text(text, style: Theme.of(context).textTheme.bodyMedium),
+          ),
         ],
       ),
     );
@@ -398,11 +318,17 @@ class _PhotoSlot extends StatelessWidget {
                         width: 68,
                         height: 68,
                         color: FalcimColors.surfaceHigh,
-                        child: const Icon(Icons.add_a_photo_outlined,
-                            color: FalcimColors.textDim),
+                        child: const Icon(
+                          Icons.add_a_photo_outlined,
+                          color: FalcimColors.textDim,
+                        ),
                       )
-                    : Image.file(File(photo!.path),
-                        width: 68, height: 68, fit: BoxFit.cover),
+                    : Image.file(
+                        File(photo!.path),
+                        width: 68,
+                        height: 68,
+                        fit: BoxFit.cover,
+                      ),
               ),
             ),
             Expanded(
@@ -412,11 +338,12 @@ class _PhotoSlot extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      Text(title,
-                          style: Theme.of(context).textTheme.titleMedium),
+                      Text(
+                        title,
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
                       if (required)
-                        Text(' *',
-                            style: TextStyle(color: FalcimColors.gold)),
+                        Text(' *', style: TextStyle(color: FalcimColors.gold)),
                     ],
                   ),
                   Text(hint, style: Theme.of(context).textTheme.bodySmall),
