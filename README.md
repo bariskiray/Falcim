@@ -23,24 +23,45 @@ Flutter + Supabase.
 > **Note:** Falcım has not been released on the app stores. This repo is shared
 > to showcase the project through its source code and screenshots. The
 > screenshots were taken on the iOS Simulator against a local Supabase stack,
-> with the app set to Turkish (English is also supported).
+> in both English and Turkish.
 
 ## Screenshots
 
 <table>
   <tr>
-    <td align="center"><img src="docs/screenshots/01-home.png" width="200" alt="Home screen" /><br/><sub>Choose your fortune teller</sub></td>
-    <td align="center"><img src="docs/screenshots/02-capture.png" width="200" alt="Cup photos" /><br/><sub>Show your cup</sub></td>
-    <td align="center"><img src="docs/screenshots/03-tarot.png" width="200" alt="Tarot spread" /><br/><sub>Tarot spread and intention</sub></td>
-    <td align="center"><img src="docs/screenshots/04-player.png" width="200" alt="Voice player" /><br/><sub>Talking fortune teller with synced captions</sub></td>
+    <td align="center"><img src="docs/screenshots/en/01-home.png" width="200" alt="Home screen" /><br/><sub>Choose your fortune teller</sub></td>
+    <td align="center"><img src="docs/screenshots/en/02-capture.png" width="200" alt="Cup photos" /><br/><sub>Show your cup</sub></td>
+    <td align="center"><img src="docs/screenshots/en/03-tarot.png" width="200" alt="Tarot spread" /><br/><sub>Tarot spread and intention</sub></td>
+    <td align="center"><img src="docs/screenshots/en/04-player.png" width="200" alt="Voice player" /><br/><sub>Talking fortune teller with synced captions</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/screenshots/05-reading.png" width="200" alt="Card readings" /><br/><sub>Card-by-card reading</sub></td>
-    <td align="center"><img src="docs/screenshots/06-history.png" width="200" alt="Past readings" /><br/><sub>Your past readings</sub></td>
-    <td align="center"><img src="docs/screenshots/07-credits.png" width="200" alt="Credits screen" /><br/><sub>Credits and rewarded ads</sub></td>
-    <td align="center"><img src="docs/screenshots/08-profile.png" width="200" alt="Profile" /><br/><sub>Profile, language, privacy</sub></td>
+    <td align="center"><img src="docs/screenshots/en/05-reading.png" width="200" alt="Card readings" /><br/><sub>Card-by-card reading</sub></td>
+    <td align="center"><img src="docs/screenshots/en/06-history.png" width="200" alt="Past readings" /><br/><sub>Your past readings</sub></td>
+    <td align="center"><img src="docs/screenshots/en/07-credits.png" width="200" alt="Credits screen" /><br/><sub>Credits and rewarded ads</sub></td>
+    <td align="center"><img src="docs/screenshots/en/08-profile.png" width="200" alt="Profile" /><br/><sub>Profile, language, privacy</sub></td>
   </tr>
 </table>
+
+<details>
+<summary><b>Türkçe ekranlar (Turkish UI)</b></summary>
+<br/>
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/01-home.png" width="200" alt="Home screen" /><br/><sub>Falcını seç</sub></td>
+    <td align="center"><img src="docs/screenshots/02-capture.png" width="200" alt="Cup photos" /><br/><sub>Fincanını göster</sub></td>
+    <td align="center"><img src="docs/screenshots/03-tarot.png" width="200" alt="Tarot spread" /><br/><sub>Tarot açılımı ve niyet</sub></td>
+    <td align="center"><img src="docs/screenshots/04-player.png" width="200" alt="Voice player" /><br/><sub>Konuşan falcı ve senkron altyazı</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/05-reading.png" width="200" alt="Card readings" /><br/><sub>Kart kart yorum</sub></td>
+    <td align="center"><img src="docs/screenshots/06-history.png" width="200" alt="Past readings" /><br/><sub>Geçmiş falların</sub></td>
+    <td align="center"><img src="docs/screenshots/07-credits.png" width="200" alt="Credits screen" /><br/><sub>Kredi ve ödüllü reklam</sub></td>
+    <td align="center"><img src="docs/screenshots/08-profile.png" width="200" alt="Profile" /><br/><sub>Profil, dil, KVKK</sub></td>
+  </tr>
+</table>
+
+</details>
 
 ## Features
 
