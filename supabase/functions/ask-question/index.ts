@@ -149,7 +149,7 @@ Deno.serve(async (req) => {
       thinking: { type: "adaptive" },
       output_config: { effort: "low" },
       system: [
-        { type: "text", text: personaSystem(locale, persona) },
+        { type: "text", text: personaSystem(locale, persona, kind) },
         { type: "text", text: guardrailsPrompt(locale) },
         { type: "text", text: qaContext(locale, falJson.tts_metni, falJson.semboller, kind) },
         { type: "text", text: qaPrompt(locale, kind) },

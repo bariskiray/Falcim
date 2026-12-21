@@ -179,7 +179,7 @@ Deno.serve(async (req) => {
         system: [
           { type: "text", text: coreTarotPrompt(locale) },
           { type: "text", text: falciCraftPrompt(locale, "tarot") },
-          { type: "text", text: personaSystem(locale, persona) },
+          { type: "text", text: personaSystem(locale, persona, "tarot") },
           { type: "text", text: guardrailsPrompt(locale) },
           { type: "text", text: tarotModeDirective(premium, locale) },
         ],

@@ -292,9 +292,34 @@ export function buildUserContext(p: ProfileContext, locale: Locale): string {
 }
 
 // ============================================================ ORTAK ETİKETLER
-/** Persona system bloğu başlığı. */
-export function personaSystem(locale: Locale, persona: string): string {
-  return locale === "en" ? `YOUR PERSONA:\n${persona}` : `PERSONAN:\n${persona}`;
+// Persona metinleri (falcilar.persona_prompt*) kahve falı için yazıldı ve
+// fincan/telve imgeleri, hatta hazır örnek cümleler içeriyor ("Fincanının
+// kenarında bir yol var..."). Tarotta model bunları kelimesi kelimesine
+// tekrarlıyordu; bu blok sesi koruyup kahveye özgü imgeyi kartlara çevirir.
+const TAROT_PERSONA_ADAPT_TR =
+  `BU BİR TAROT FALI — PERSONANI KARTLARA UYARLA:
+- Yukarıdaki persona kahve falı için yazıldı. Sesini, hitaplarını, ritmini ve kişiliğini aynen koru; ama bu falda fincan, telve, tabak, kulp ya da kahve YOK.
+- Fincana, telveye, tabağa, kulba ya da kahveye hiçbir biçimde değinme. Personadaki örnek cümleleri (fincanla ilgili olanlar dâhil) kelimesi kelimesine tekrarlama; onlar yalnızca üslup örneğidir.
+- Personanın imge dünyasını kartlara taşı: "fincanın dibi/kenarı" yerine kartın açılımdaki konumu, "telve kümesi" yerine kartın üzerindeki figürler ve renkler, "fincanı açmak" yerine kartları açmak.`;
+
+const TAROT_PERSONA_ADAPT_EN =
+  `THIS IS A TAROT READING — ADAPT YOUR PERSONA TO THE CARDS:
+- The persona above was written for coffee cup readings. Keep its voice, forms of address, rhythm and personality exactly; but in this reading there is NO cup, no coffee grounds, no saucer, no handle and no coffee.
+- Never mention a cup, grounds, a saucer, a handle or coffee in any form. Do not repeat the persona's example lines word for word (including any about the cup); they only illustrate the style.
+- Carry the persona's imagery over to the cards: instead of "the bottom/rim of the cup", the card's position in the spread; instead of "a cluster of grounds", the figures and colours on the card; instead of "opening the cup", turning the cards.`;
+
+/** Persona system bloğu başlığı (tarotta kahveye özgü imgeyi kartlara uyarlar). */
+export function personaSystem(
+  locale: Locale,
+  persona: string,
+  kind: ReadingKind = "coffee",
+): string {
+  const head = locale === "en"
+    ? `YOUR PERSONA:\n${persona}`
+    : `PERSONAN:\n${persona}`;
+  if (kind !== "tarot") return head;
+  const adapt = locale === "en" ? TAROT_PERSONA_ADAPT_EN : TAROT_PERSONA_ADAPT_TR;
+  return `${head}\n\n${adapt}`;
 }
 
 /** read-fortune kullanıcı mesajının kapanış yönergesi. */
