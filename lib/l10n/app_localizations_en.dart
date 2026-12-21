@@ -267,8 +267,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get capBadge1Credit => '1 credit';
 
   @override
-  String get capNoCreditHint =>
-      'No credit for premium. You can get credits after you send.';
+  String get capNoCreditHint => 'A premium voiced reading needs 1 credit.';
 
   @override
   String get capSendPremium => 'Send My Premium Reading 🔮';
@@ -813,25 +812,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get tarotPosRelationship => 'The relationship';
 
   @override
-  String get acctTitle => 'Protect Your Account';
+  String get acctTitle => 'Your Account';
 
   @override
-  String get acctSignInTitle => 'Sign In';
+  String get acctConnectHeadline => 'Don\'t leave your readings on this phone';
 
   @override
-  String get acctProtectHeadline =>
-      'Your readings and credits live on this phone only';
+  String get acctConnectBody =>
+      'Save your account so your credits and reading history follow you to a new phone. Already have an account? The same button takes you straight in.';
 
   @override
-  String get acctProtectBody =>
-      'Protect your account and your credits and reading history follow you when you change phones or reinstall the app. No password — one tap is enough.';
-
-  @override
-  String get acctSignInHeadline => 'Back to your account';
-
-  @override
-  String get acctSignInBody =>
-      'Sign in to the account you protected earlier and get your credits and readings back.';
+  String get acctNoPassword => 'No password, no sign-up form.';
 
   @override
   String get acctContinueApple => 'Continue with Apple';
@@ -885,26 +876,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get acctHaveAccount => 'I already have an account';
 
   @override
-  String get acctProtectInstead => 'I\'ll protect a new account';
-
-  @override
   String get acctProtectSuccess =>
-      'Your account is protected — your readings are yours now.';
+      'Your account is saved — your readings are yours now.';
 
   @override
   String get acctSignInSuccess => 'Welcome back! You\'re in your account.';
 
   @override
   String get acctErrIdentityTaken =>
-      'This account already exists. Sign in to continue.';
-
-  @override
-  String get acctErrNoAccount =>
-      'No account is registered with this address. Protect your account first.';
-
-  @override
-  String get acctErrNoProviderAccount =>
-      'No Falcım account was created with this login. Switch below to protect a new account.';
+      'This method is linked to another Falcım account.';
 
   @override
   String get acctErrInvalidCode => 'The code is wrong or has expired.';
@@ -920,25 +900,25 @@ class AppLocalizationsEn extends AppLocalizations {
   String get acctErrGeneric => 'Something went wrong, please try again.';
 
   @override
-  String get acctSwitchWarnTitle => 'This device\'s account will be lost';
+  String get acctSwitchWarnTitle => 'This phone\'s account will be lost';
 
   @override
   String acctSwitchWarnBody(int credits, int fortunes) {
-    return 'The unprotected account on this phone has $credits credits and $fortunes readings. If you sign in to another account, you will never reach them again.';
+    return 'This method belongs to another Falcım account and we\'ll sign you into it. The unsaved account on this phone has $credits credits and $fortunes readings; you will never reach them again.';
   }
 
   @override
   String get acctSwitchWarnConfirm => 'Sign in anyway';
 
   @override
-  String get acctCardProtectTitle => 'Protect Your Account';
+  String get acctCardProtectTitle => 'Save Your Account';
 
   @override
   String get acctCardProtectSub =>
       'Your credits and readings live on this phone only';
 
   @override
-  String get acctCardProtectedTitle => 'Your account is protected';
+  String get acctCardProtectedTitle => 'Your account is saved';
 
   @override
   String get acctCardProtectedSub => 'Your readings and credits are safe';
@@ -951,14 +931,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get acctSignOutBody =>
-      'Your account is protected; you can sign back in with the same method any time.';
+      'Your account is saved; you can sign back in with the same method any time.';
 
   @override
-  String get acctAfterPurchaseTitle => 'Shall we protect your credits?';
+  String get acctAfterPurchaseTitle => 'Shall we save your credits?';
 
   @override
   String get acctAfterPurchaseBody =>
-      'The credits you just bought live only on this phone. Protect your account and they follow you to a new phone.';
+      'The credits you just bought live only on this phone. Save your account and they follow you to a new phone.';
 
   @override
   String get acctLater => 'Later';

@@ -33,8 +33,11 @@ void main() {
       expect(authOutcomeFor(code: 'email_exists'), AuthOutcome.identityTaken);
     });
 
-    test('kayıtsız adres "hesap yok" olarak ayrışır', () {
-      // shouldCreateUser:false iken sunucu bu üç koddan birini döndürebilir.
+    test('"kayıtlı hesap yok" kodları artık genel hataya düşer', () {
+      // Giriş çağrısı yalnızca sunucu kimliğin KAYITLI olduğunu söyledikten
+      // sonra yapılıyor (continueWithProvider/continueWithEmail), o yüzden bu
+      // kodlar ancak yapılandırma hatasında ya da yarışta görülür. Kullanıcıya
+      // "önce hesabını koru" demek yanıltıcı olurdu — yapacağı bir şey yok.
       for (final code in [
         'otp_disabled',
         'user_not_found',
@@ -42,8 +45,8 @@ void main() {
       ]) {
         expect(
           authOutcomeFor(code: code),
-          AuthOutcome.noAccount,
-          reason: '$code → noAccount olmalı',
+          AuthOutcome.error,
+          reason: '$code → error olmalı',
         );
       }
     });
@@ -112,63 +115,10 @@ void main() {
     });
   });
 
-  group('isFreshlySignedUpUser — giriş mi, kazara kayıt mı?', () {
-    // Bu bayrak hesap silmeyi tetikler; yanlış pozitif = gerçek hesabın
-    // silinmesi. O yüzden her belirsizlik "hayır"a düşmelidir.
-    final created = DateTime.utc(2026, 3, 1, 12);
-
-    test('aynı anda doğup giriş yapan kullanıcı YENİ sayılır', () {
-      // signInWithIdToken kayıtsız kimlik için kullanıcı AÇAR: iki damga da
-      // aynı ana düşer.
-      final u = _user(
-        isAnonymous: false,
-        createdAt: created.toIso8601String(),
-        lastSignInAt: created
-            .add(const Duration(milliseconds: 120))
-            .toIso8601String(),
-      );
-      expect(isFreshlySignedUpUser(u), isTrue);
-    });
-
-    test('eski hesaba dönen kullanıcı YENİ sayılmaz', () {
-      final u = _user(
-        isAnonymous: false,
-        createdAt: created.toIso8601String(),
-        lastSignInAt: created.add(const Duration(days: 40)).toIso8601String(),
-      );
-      expect(isFreshlySignedUpUser(u), isFalse);
-    });
-
-    test('anonim doğup sonradan kimlik bağlamış hesap da korunur', () {
-      // created_at anonim oturumun doğduğu andır; bağlama onu değiştirmez.
-      final u = _user(
-        isAnonymous: false,
-        createdAt: created.toIso8601String(),
-        lastSignInAt: created.add(const Duration(hours: 3)).toIso8601String(),
-      );
-      expect(isFreshlySignedUpUser(u), isFalse);
-    });
-
-    test('damga eksik ya da bozuksa hesaba DOKUNULMAZ', () {
-      expect(
-        isFreshlySignedUpUser(_user(isAnonymous: false)),
-        isFalse,
-        reason: 'last_sign_in_at yoksa karar verilemez',
-      );
-      expect(
-        isFreshlySignedUpUser(
-          _user(
-            isAnonymous: false,
-            createdAt: 'bozuk-tarih',
-            lastSignInAt: 'bozuk-tarih',
-          ),
-        ),
-        isFalse,
-      );
-    });
-  });
-
-  group('isEmailChangePending — ikinci kod gerekiyor mu?', () {
+  group('isEmailChangePending — kod hangi akışa ait?', () {
+    // Çift görev: (1) kodun BAĞLAMA mı GİRİŞ mi olduğunu belirler
+    // (`verifyEmailCode` OtpType'ı buradan seçer), (2) doğrulama sonrası
+    // ikinci kodun gerekip gerekmediğini söyler.
     test('bekleyen adres varsa değişiklik BİTMEMİŞTİR', () {
       // double_confirm_changes açıkken ilk kod doğrulanınca new_email dolu
       // kalır; burada "başarılı" demek adresi değişmemiş bırakırdı.

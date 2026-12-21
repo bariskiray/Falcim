@@ -128,30 +128,22 @@ Deno.serve(async (req) => {
 
   const db = adminClient();
 
-  // Günlük reklam sınırı (Europe/Istanbul günü)
-  const { count } = await db
-    .from("credit_ledger")
-    .select("id", { count: "exact", head: true })
-    .eq("user_id", userId)
-    .eq("reason", "reward_ad")
-    .gte(
-      "created_at",
-      new Date(new Date().toLocaleDateString("en-US", {
-        timeZone: "Europe/Istanbul",
-      })).toISOString(),
-    );
-  if ((count ?? 0) >= DAILY_AD_CAP) {
-    return jsonResponse({ ok: true, skipped: "daily_cap" });
-  }
-
   // Ödül KREDİ DEĞİL, ekstra STANDART (yazılı) fal hakkıdır.
   // 1 kredi = 1 sesli fal ≈ $0.48 COGS; ödüllü reklam geliri ≈ $0.01 →
   // reklam başına kredi vermek izleme başına ~-$0.47 zarardı. Standart fal
   // ≈ $0.08: huniyi besleyen kabul edilebilir sübvansiyon.
-  // transaction_id → idempotent ref
-  const { error } = await db.rpc("grant_free_fal", {
+  //
+  // Günlük sınır + idempotency (transaction_id) artık TEK ATOMİK ÇAĞRIDA,
+  // veritabanında. Buradaki eski JS hesabı günün başlangıcını
+  //   new Date(new Date().toLocaleDateString("en-US", { timeZone: ... }))
+  // ile buluyordu; `toLocaleDateString` "7/31/2026" üretir ve `new Date()`
+  // bunu SUNUCU saat diliminde ayrıştırır. İstanbul 00:00–03:00 arasında eşik
+  // geleceğe düşüyor, sorgu hiç satır döndürmüyor ve sınır her gece üç saat
+  // boyunca tamamen devre dışı kalıyordu.
+  const { data: outcome, error } = await db.rpc("grant_free_fal", {
     p_user: userId,
     p_ref: `admob:${txId}`,
+    p_daily_cap: DAILY_AD_CAP,
   });
   if (error) {
     // 500 → AdMob SSV callback'i yeniden dener
@@ -159,5 +151,7 @@ Deno.serve(async (req) => {
     return jsonResponse({ error: "grant_failed" }, 500);
   }
 
-  return jsonResponse({ ok: true });
+  // 'granted' | 'duplicate' | 'capped' — hepsi başarılı yanıt; AdMob'un
+  // yeniden denemesine gerek yok.
+  return jsonResponse({ ok: true, outcome });
 });

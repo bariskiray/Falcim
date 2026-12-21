@@ -139,7 +139,7 @@ Deno.serve(async (req) => {
     case "REFUND": {
       const credits = CREDIT_MAP[productId];
       if (!credits) return jsonResponse({ ok: true, skipped: "not_consumable" });
-      const { error } = await db.rpc("spend_credit", {
+      const { data: revoked, error } = await db.rpc("spend_credit", {
         p_user: userId,
         p_amount: credits,
         p_reason: "refund",
@@ -148,6 +148,30 @@ Deno.serve(async (req) => {
       if (error) {
         console.error("spend_credit (refund) hatası:", error.message);
         return jsonResponse({ error: "revoke_failed" }, 500);
+      }
+      // `spend_credit` bakiye yetmiyorsa hata DEĞİL false döner. Eskiden yalnız
+      // `error` kontrol edildiği için "satın al → harca → iade iste" örüntüsü
+      // tamamen görünmezdi. Geri alma yapılamaz (bakiye eksiye düşemez) ama iz
+      // bırakılır; yeniden denemek anlamsız olduğu için 200 döneriz.
+      if (revoked !== true) {
+        console.warn(
+          `clawback yapılamadı — bakiye yetersiz: user=${userId} amount=${credits}`,
+        );
+        const { error: auditErr } = await db.from("credit_ledger").insert({
+          user_id: userId,
+          delta: 0,
+          reason: "clawback_failed",
+          ref: `rc-refund:${eventId}`,
+        });
+        if (auditErr) {
+          // Aynı olay ikinci kez geldiyse (reason, ref) tekil indeksi çakışır.
+          console.warn("clawback_failed izi yazılamadı:", auditErr.message);
+        }
+        return jsonResponse({
+          ok: true,
+          revoked: 0,
+          note: "insufficient_balance",
+        });
       }
       return jsonResponse({ ok: true, revoked: credits });
     }

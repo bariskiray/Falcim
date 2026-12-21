@@ -5,6 +5,7 @@ import {
   buildUserContext,
   coreFalciPrompt,
   FAL_OUTPUT_SCHEMA,
+  falciCraftPrompt,
   guardrailsPrompt,
   modeDirective,
   normalizeLocale,
@@ -12,6 +13,10 @@ import {
   readingUserInstruction,
 } from "../_shared/falci_prompt.ts";
 import { textToSpeech } from "../_shared/elevenlabs.ts";
+import {
+  type AttemptResult,
+  unusableFalReason,
+} from "../_shared/output_guard.ts";
 
 const MEDIA_TYPES: Record<string, string> = {
   jpg: "image/jpeg",
@@ -168,74 +173,96 @@ Deno.serve(async (req) => {
       apiKey: Deno.env.get("ANTHROPIC_API_KEY")!,
     });
 
-    const stream = anthropic.messages.stream({
-      model: "claude-opus-4-8",
-      max_tokens: premium ? 16000 : 8000,
-      thinking: { type: "adaptive" },
-      output_config: {
-        effort: premium ? "medium" : "low",
-        format: { type: "json_schema", schema: FAL_OUTPUT_SCHEMA },
-      },
-      system: [
-        { type: "text", text: coreFalciPrompt(locale) },
-        { type: "text", text: personaSystem(locale, persona) },
-        { type: "text", text: guardrailsPrompt(locale) },
-        { type: "text", text: modeDirective(premium, locale) },
-      ],
-      messages: [
-        {
-          role: "user",
-          content: [
-            ...imageBlocks,
-            {
-              type: "text",
-              text: `${
-                buildUserContext({
-                  displayName: profile?.display_name,
-                  birthDate: profile?.birth_date,
-                  relationshipStatus: profile?.relationship_status,
-                  focusTopics: profile?.focus_topics,
-                }, locale)
-              }\n\n${readingUserInstruction(locale)}`,
-            },
-          ],
+    /** Modeli bir kez çağırır ve çıktının teslim edilebilirliğini karara bağlar. */
+    const readCup = async (): Promise<
+      AttemptResult<FalOutput> | { kind: "invalid"; out: FalOutput }
+    > => {
+      const stream = anthropic.messages.stream({
+        model: "claude-opus-4-8",
+        max_tokens: premium ? 16000 : 8000,
+        thinking: { type: "adaptive" },
+        output_config: {
+          effort: premium ? "medium" : "low",
+          format: { type: "json_schema", schema: FAL_OUTPUT_SCHEMA },
         },
-      ],
-    });
-    const message = await stream.finalMessage();
+        system: [
+          { type: "text", text: coreFalciPrompt(locale) },
+          { type: "text", text: falciCraftPrompt(locale, "coffee") },
+          { type: "text", text: personaSystem(locale, persona) },
+          { type: "text", text: guardrailsPrompt(locale) },
+          { type: "text", text: modeDirective(premium, locale) },
+        ],
+        messages: [
+          {
+            role: "user",
+            content: [
+              ...imageBlocks,
+              {
+                type: "text",
+                text: `${
+                  buildUserContext({
+                    displayName: profile?.display_name,
+                    birthDate: profile?.birth_date,
+                    relationshipStatus: profile?.relationship_status,
+                    focusTopics: profile?.focus_topics,
+                  }, locale)
+                }\n\n${readingUserInstruction(locale)}`,
+              },
+            ],
+          },
+        ],
+      });
+      const message = await stream.finalMessage();
 
-    if (message.stop_reason === "refusal") {
-      await fail("model_refusal", "rejected");
-      return jsonResponse({ error: "rejected" }, 200);
-    }
-    if (message.stop_reason === "max_tokens") {
-      throw new Error("çıktı token limitine takıldı");
-    }
-
-    const textBlock = message.content.find((b) => b.type === "text");
-    if (!textBlock || textBlock.type !== "text") {
-      throw new Error("model metin döndürmedi");
-    }
-    const fal = JSON.parse(textBlock.text) as FalOutput;
-
-    if (!fal.gecerli_fincan) {
-      if (paid) {
-        await db.rpc("grant_credit", {
-          p_user: userId,
-          p_amount: 1,
-          p_reason: "refund",
-          p_ref: fortune_id,
-        });
+      if (message.stop_reason === "refusal") return { kind: "refusal" };
+      if (message.stop_reason === "max_tokens") {
+        throw new Error("çıktı token limitine takıldı");
       }
-      if (usedFree) {
-        await db.rpc("refund_free_fal", { p_user: userId, p_ref: fortune_id });
+
+      const textBlock = message.content.find((b) => b.type === "text");
+      if (!textBlock || textBlock.type !== "text") {
+        throw new Error("model metin döndürmedi");
       }
-      await db.from("fortunes").update({
-        status: "rejected",
-        error_reason: fal.red_nedeni || "Fotoğrafta kahve fincanı bulunamadı.",
-      }).eq("id", fortune_id);
-      return jsonResponse({ ok: true, rejected: true }, 200);
+      const out = JSON.parse(textBlock.text) as FalOutput;
+
+      // Fincan geçersizse bu bir başarısızlık değil, geçerli bir karardır.
+      if (!out.gecerli_fincan) return { kind: "invalid", out };
+
+      const problem = unusableFalReason(out);
+      return problem
+        ? { kind: "unusable", reason: problem }
+        : { kind: "ok", out };
+    };
+
+    // Model, şemaya uyan ama alanları boş bir JSON döndürebiliyor
+    // (stop_reason=end_turn ile boş tts_metni gözlendi). Kullanıcı bedeli
+    // çoktan ödediği için bir kez daha deneriz; yine boşsa fal başarısız
+    // sayılır ve catch bloğundaki fail() iadeyi yapar.
+    let fal: FalOutput | null = null;
+    let lastProblem = "bos_fal_ciktisi";
+    for (let attempt = 1; attempt <= 2 && fal === null; attempt++) {
+      const res = await readCup();
+      if (res.kind === "refusal") {
+        await fail("model_refusal", "rejected");
+        return jsonResponse({ error: "rejected" }, 200);
+      }
+      if (res.kind === "invalid") {
+        await fail(
+          res.out.red_nedeni || "Fotoğrafta kahve fincanı bulunamadı.",
+          "rejected",
+        );
+        return jsonResponse({ ok: true, rejected: true }, 200);
+      }
+      if (res.kind === "unusable") {
+        lastProblem = res.reason;
+        console.error(
+          `kullanılamaz fal çıktısı (deneme ${attempt}/2): ${res.reason}`,
+        );
+        continue;
+      }
+      fal = res.out;
     }
+    if (fal === null) throw new Error(lastProblem);
 
     // 5) TTS yalnızca PREMIUM falda; düz fal metinle teslim edilir.
     //    Premium'da TTS başarısız olsa bile fal metinle döner (kredi yanmaz).

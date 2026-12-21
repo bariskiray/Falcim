@@ -45,17 +45,15 @@ final router = GoRouter(
     ),
     GoRoute(path: '/history', builder: (_, _) => const HistoryScreen()),
     GoRoute(path: '/profile', builder: (_, _) => const ProfileScreen()),
-    // ?mode=signin → mevcut hesaba giriş (yeni cihaz)
-    // ?mode=manage → korunmuş hesabın giriş yöntemlerini yönet
-    // varsayılan: anonim hesabı koru
+    // Varsayılan: hesabı kimliğe bağla. Kimlik zaten kayıtlıysa akış
+    // kendiliğinden girişe döner — ayrı bir "giriş" rotası YOKTUR.
+    // ?mode=manage → kayıtlı hesabın giriş yöntemlerini yönet
     GoRoute(
       path: '/account',
       builder: (_, state) => AccountScreen(
-        initialMode: switch (state.uri.queryParameters['mode']) {
-          'signin' => AccountMode.signIn,
-          'manage' => AccountMode.manage,
-          _ => AccountMode.protect,
-        },
+        mode: state.uri.queryParameters['mode'] == 'manage'
+            ? AccountMode.manage
+            : AccountMode.connect,
       ),
     ),
     GoRoute(path: '/paywall', builder: (_, _) => const PaywallScreen()),

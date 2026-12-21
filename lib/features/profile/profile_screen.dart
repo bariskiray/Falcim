@@ -149,8 +149,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     await client.auth.signOut();
     // Splash'e gitmek anında YENİ bir anonim hesap açardı: çıkış yapan
     // kullanıcı kendini yabancı bir onboarding'de bulurdu. Doğru karşılama
-    // giriş ekranıdır; oradan geri dönerse splash yine devreye girer.
-    if (mounted) context.go('/account?mode=signin');
+    // hesap ekranıdır; oradan geri dönerse splash yine devreye girer.
+    if (mounted) context.go('/account');
   }
 
   void _showLegalText(String title, String body) {

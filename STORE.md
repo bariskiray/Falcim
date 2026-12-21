@@ -120,6 +120,16 @@ uygulama içinde ve mağaza açıklamasında "eğlence amaçlıdır" ibaresi bel
   kullanıcılar arası iletişim YOK, konum paylaşımı YOK.
 - Reşit olmayan kullanıcıya romantik içerik üretilmez (guardrail ile korunur;
   red-team testiyle doğrulandı).
+- **Geleneksel fal dili ile kesinlik iddiası ayrımı:** Fallar bilerek geleneksel
+  falcı araçlarını kullanır — yumuşak vadeler ("üç güne, üç aya", "kırk gün
+  dolmadan") ve harf işaretleri ("adının başında bir M var"). Bunlar folklorik
+  anlatı öğesidir, bir taahhüt değil. Guardrail'ler şu çizgiyi korur: takvim
+  günü/saati, tam ad-soyad, adres, iş yeri gibi teşhis edici kesinlikler YOK;
+  sağlık/hamilelik, ölüm-felaket, hukuk ve yatırım konularında vade ya da harf
+  YOK; gerçek bir kişiyi suçlama YOK; hayatı değiştiren talimat ("işten ayrıl",
+  "ilacını kes") YOK. Kaynak: `supabase/functions/_shared/falci_prompt.ts`
+  (`falciCraftPrompt` üslubu verir, `guardrailsPrompt` sınırı çizer ve
+  çelişkide guardrail kazanır).
 
 ---
 
@@ -133,7 +143,11 @@ uygulama içinde ve mağaza açıklamasında "eğlence amaçlıdır" ibaresi bel
 - [ ] RevenueCat webhook URL + `REVENUECAT_WEBHOOK_TOKEN` (Supabase secret)
 - [ ] AdMob SSV callback URL = admob-ssv fonksiyonu (rewarded birim ayarında)
 - [ ] ElevenLabs ücretli plan + gerçek `voice_id`'ler (falcilar tablosu)
-- [ ] Supabase üretim projesi (şu an lokal) + fonksiyonlar deploy
+- [ ] **`SUPABASE_URL` ve `SUPABASE_ANON_KEY` `--dart-define` ile geçildi** —
+      bunlar olmadan `Env` lokale (`127.0.0.1:54321`) düşer ve yayın derlemesi
+      açılışta bağlantı hatası verir (bkz. `lib/core/env.dart`)
+- [ ] Supabase üretim projesi (şu an **yalnız lokal** — bulutta proje yok) —
+      ayrıntılı adımlar için §9
 - [ ] Gizlilik Politikası + Kullanım Koşulları sayfaları yayında (URL'ler yukarıda)
 - [ ] **`TERMS_URL` ve `PRIVACY_URL` `--dart-define` ile geçildi** — bu ikisi
       olmadan paywall'da yasal bağlantılar GÖRÜNMEZ ve App Store Yönergesi
@@ -149,6 +163,8 @@ uygulama içinde ve mağaza açıklamasında "eğlence amaçlıdır" ibaresi bel
 
 ```bash
 flutter build ipa --release \
+  --dart-define=SUPABASE_URL=https://<ref>.supabase.co \
+  --dart-define=SUPABASE_ANON_KEY=sb_publishable_xxx \
   --dart-define=REVENUECAT_APPLE_KEY=appl_xxx \
   --dart-define=ADMOB_REWARDED_IOS=ca-app-pub-xxx/yyy \
   --dart-define=TERMS_URL=https://falcim.app/kullanim-kosullari \
@@ -156,6 +172,10 @@ flutter build ipa --release \
   --dart-define=GOOGLE_IOS_CLIENT_ID=xxx.apps.googleusercontent.com \
   --dart-define=GOOGLE_WEB_CLIENT_ID=yyy.apps.googleusercontent.com
 ```
+
+> İlk iki satır atlanırsa derleme **sessizce lokale bakar** — `Env` tanımsız
+> değerde `127.0.0.1:54321`'e düşer. Yayın öncesi cihazda bir kez açılış
+> ekranını geçtiğini doğrula.
 
 ---
 
@@ -360,3 +380,66 @@ geçmez — yalnız consumable kredilerin sessizce kaybolmasını önler.
 03:30) hiç kullanılmamış anonim hesapları siler. Ölçüt muhafazakârdır: falı,
 satın alması, reklam hakkı, dosyası veya 'welcome' dışında defter hareketi
 olan hesap ASLA silinmez.
+
+---
+
+## 9. Supabase Üretim Kurulumu
+
+Uygulama şu an **yalnız lokal yığında** çalışıyor (`supabase start`); bulutta
+proje yok ve depo bir uzak projeye `link`'lenmemiş (`supabase/.temp/` boş).
+Prod'a çıkarken sıra şudur:
+
+```bash
+# 1. Proje oluştur (Dashboard) ve depoyu bağla
+supabase link --project-ref <ref>
+
+# 2. Şemayı uygula — 12 migration sırayla gider
+supabase db push
+
+# 3. Fonksiyon sırları (Dashboard → Edge Functions → Secrets ya da CLI)
+supabase secrets set \
+  ANTHROPIC_API_KEY=... \
+  ELEVENLABS_API_KEY=... \
+  REVENUECAT_WEBHOOK_TOKEN=... \
+  PURGE_TOKEN=... \
+  MEDIA_RETENTION_DAYS=30   # §4'teki "30 gün içinde silinir" beyanıyla eşleşmeli
+
+# 4. Fonksiyonlar. JWT doğrulaması KAPALI olanlar kimliği kendi doğrular:
+#    revenuecat-webhook → Authorization token, admob-ssv → ECDSA imzası,
+#    purge-old-media    → PURGE_TOKEN
+supabase functions deploy read-fortune read-tarot ask-question delete-account
+supabase functions deploy revenuecat-webhook --no-verify-jwt
+supabase functions deploy admob-ssv         --no-verify-jwt
+supabase functions deploy purge-old-media   --no-verify-jwt
+```
+
+### Dağıtım sonrası doğrulama
+
+- [ ] **pg_cron işleri gerçekten kuruldu mu?** Migration'lar `cron.schedule`'ı
+      `exception when others` ile sarar — eklenti yoksa **sessizce atlanır**.
+      Lokal Postgres'te pg_cron bulunmadığı için bu yol test edilemedi.
+      ```sql
+      select jobname, schedule from cron.job;
+      -- beklenen: purge-stale-anonymous-users (30 3 * * *)
+      --           recover-stuck-fortunes      (*/5 * * * *)
+      ```
+      Yoksa: Dashboard → Database → Extensions → `pg_cron` etkinleştir, sonra
+      son iki migration'ın `do $$ ... $$` bloğunu elle çalıştır.
+- [ ] **`purge-old-media` zamanlaması** — bu iş pg_cron'a bağlı DEĞİL (HTTP
+      çağrısı gerektirir). Günlük bir tetikleyici kur:
+      ```bash
+      curl -X POST "$SUPABASE_URL/functions/v1/purge-old-media" \
+           -H "Authorization: Bearer $PURGE_TOKEN"
+      ```
+      Yanıtta `remaining: true` gelirse parti dolmuştur, tekrar tetikle.
+      Kurulmazsa fotoğraf ve ses kayıtları süresiz saklanır (KVKK/GDPR riski).
+- [ ] Storage bucket'ları oluştu (`fincan-photos`, `fal-audio`) ve **private**
+- [ ] `falcilar` tablosunda gerçek ElevenLabs `voice_id`'leri var
+- [ ] Kredi mantığı regresyon testi geçiyor: `./supabase/tests/run.sh`
+      (Docker gerektirmez; yerel Postgres'e migration zincirini uygular)
+
+### Sırların kapsamı
+
+`PURGE_TOKEN` boş bırakılırsa `purge-old-media` **her isteği reddeder** —
+sessizce çalışmaz, 401 döner. Aynı şekilde `REVENUECAT_WEBHOOK_TOKEN` boşken
+webhook tüm olayları 401'ler ve satın alınan krediler yazılmaz.

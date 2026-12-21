@@ -115,6 +115,8 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
     // kazanılmış bonus); hak yoksa premium'a yönlendir.
     final canUseDuz = profile?.hasFreeStandardFal ?? true;
     final effectivePremium = _premium || !canUseDuz;
+    // Premium seçili ama kredi yok → gönderim yerine paywall.
+    final needsPurchase = effectivePremium && credits < 1;
 
     return Scaffold(
       appBar: AppBar(title: Text(l10n.capTitle)),
@@ -209,8 +211,15 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
               ),
             const SizedBox(height: 16),
 
+            // Kredisiz premium GÖNDERİLMEZ: eskiden düğme açık kalıyor,
+            // kullanıcı fotoğrafları yükleyip bekledikten sonra sunucudan
+            // "kredin yok" duvarına çarpıyordu. Yükleme öncesi paywall'a gider.
             FilledButton(
-              onPressed: hasRequired && !_submitting
+              onPressed: _submitting
+                  ? null
+                  : needsPurchase
+                  ? () => context.push('/paywall')
+                  : hasRequired
                   ? () => _submit(effectivePremium)
                   : null,
               child: _submitting
@@ -220,7 +229,9 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
                   : Text(
-                      effectivePremium
+                      needsPurchase
+                          ? l10n.creditsGet
+                          : effectivePremium
                           ? l10n.capSendPremium
                           : l10n.capSendStandard,
                     ),

@@ -6,6 +6,7 @@ import {
   buildUserContext,
   coreTarotPrompt,
   type DrawnCardContext,
+  falciCraftPrompt,
   guardrailsPrompt,
   normalizeLocale,
   personaSystem,
@@ -20,6 +21,10 @@ import {
   TAROT_CARD_NAMES,
 } from "../_shared/tarot_cards.ts";
 import { textToSpeech } from "../_shared/elevenlabs.ts";
+import {
+  type AttemptResult,
+  unusableTarotReason,
+} from "../_shared/output_guard.ts";
 
 interface DrawnCard {
   id: string;
@@ -33,6 +38,7 @@ interface TarotOutput {
   tavsiye: string;
   tts_metni: string;
 }
+
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
@@ -160,61 +166,90 @@ Deno.serve(async (req) => {
       apiKey: Deno.env.get("ANTHROPIC_API_KEY")!,
     });
 
-    const stream = anthropic.messages.stream({
-      model: "claude-opus-4-8",
-      max_tokens: premium ? 8000 : 4000,
-      thinking: { type: "adaptive" },
-      output_config: {
-        effort: premium ? "medium" : "low",
-        format: { type: "json_schema", schema: TAROT_OUTPUT_SCHEMA },
-      },
-      system: [
-        { type: "text", text: coreTarotPrompt(locale) },
-        { type: "text", text: personaSystem(locale, persona) },
-        { type: "text", text: guardrailsPrompt(locale) },
-        { type: "text", text: tarotModeDirective(premium, locale) },
-      ],
-      messages: [
-        {
-          role: "user",
-          content: [
-            {
-              type: "text",
-              text: `${
-                buildUserContext({
-                  displayName: profile?.display_name,
-                  birthDate: profile?.birth_date,
-                  relationshipStatus: profile?.relationship_status,
-                  focusTopics: profile?.focus_topics,
-                }, locale)
-              }\n\n${
-                buildTarotContext(
-                  spreadName(spread, locale),
-                  cardCtx,
-                  intention,
-                  locale,
-                )
-              }\n\n${tarotReadingInstruction(locale)}`,
-            },
-          ],
+    /** Modeli bir kez çağırır ve çıktının teslim edilebilirliğini karara bağlar. */
+    const readCards = async (): Promise<AttemptResult<TarotOutput>> => {
+      const stream = anthropic.messages.stream({
+        model: "claude-opus-4-8",
+        max_tokens: premium ? 8000 : 4000,
+        thinking: { type: "adaptive" },
+        output_config: {
+          effort: premium ? "medium" : "low",
+          format: { type: "json_schema", schema: TAROT_OUTPUT_SCHEMA },
         },
-      ],
-    });
-    const message = await stream.finalMessage();
+        system: [
+          { type: "text", text: coreTarotPrompt(locale) },
+          { type: "text", text: falciCraftPrompt(locale, "tarot") },
+          { type: "text", text: personaSystem(locale, persona) },
+          { type: "text", text: guardrailsPrompt(locale) },
+          { type: "text", text: tarotModeDirective(premium, locale) },
+        ],
+        messages: [
+          {
+            role: "user",
+            content: [
+              {
+                type: "text",
+                text: `${
+                  buildUserContext({
+                    displayName: profile?.display_name,
+                    birthDate: profile?.birth_date,
+                    relationshipStatus: profile?.relationship_status,
+                    focusTopics: profile?.focus_topics,
+                  }, locale)
+                }\n\n${
+                  buildTarotContext(
+                    spreadName(spread, locale),
+                    cardCtx,
+                    intention,
+                    locale,
+                  )
+                }\n\n${tarotReadingInstruction(locale)}`,
+              },
+            ],
+          },
+        ],
+      });
+      const message = await stream.finalMessage();
 
-    if (message.stop_reason === "refusal") {
-      await fail("model_refusal", "rejected");
-      return jsonResponse({ error: "rejected" }, 200);
-    }
-    if (message.stop_reason === "max_tokens") {
-      throw new Error("çıktı token limitine takıldı");
-    }
+      if (message.stop_reason === "refusal") return { kind: "refusal" };
+      if (message.stop_reason === "max_tokens") {
+        throw new Error("çıktı token limitine takıldı");
+      }
 
-    const textBlock = message.content.find((b) => b.type === "text");
-    if (!textBlock || textBlock.type !== "text") {
-      throw new Error("model metin döndürmedi");
+      const textBlock = message.content.find((b) => b.type === "text");
+      if (!textBlock || textBlock.type !== "text") {
+        throw new Error("model metin döndürmedi");
+      }
+      const out = JSON.parse(textBlock.text) as TarotOutput;
+
+      const problem = unusableTarotReason(out, drawn.length);
+      return problem
+        ? { kind: "unusable", reason: problem }
+        : { kind: "ok", out };
+    };
+
+    // Model, şemaya uyan ama alanları boş bir JSON döndürebiliyor
+    // (stop_reason=end_turn ile boş tts_metni gözlendi). Kullanıcı bedeli
+    // çoktan ödediği için bir kez daha deneriz; yine boşsa fal başarısız
+    // sayılır ve catch bloğundaki fail() iadeyi yapar.
+    let tarot: TarotOutput | null = null;
+    let lastProblem = "bos_fal_ciktisi";
+    for (let attempt = 1; attempt <= 2 && tarot === null; attempt++) {
+      const res = await readCards();
+      if (res.kind === "refusal") {
+        await fail("model_refusal", "rejected");
+        return jsonResponse({ error: "rejected" }, 200);
+      }
+      if (res.kind === "unusable") {
+        lastProblem = res.reason;
+        console.error(
+          `kullanılamaz tarot çıktısı (deneme ${attempt}/2): ${res.reason}`,
+        );
+        continue;
+      }
+      tarot = res.out;
     }
-    const tarot = JSON.parse(textBlock.text) as TarotOutput;
+    if (tarot === null) throw new Error(lastProblem);
 
     // 5) Çıktıyı ortak fal_json şekline mapla (reading + ask-question tekrar
     //    kullansın). semboller = kart yorumları; sembol adı ve konumu bizim

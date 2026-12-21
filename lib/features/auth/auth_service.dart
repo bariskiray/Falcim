@@ -13,26 +13,37 @@ import '../../core/providers.dart';
 /// Kalıcı kimlik sağlayıcıları.
 enum AuthMethod { apple, google, email }
 
-/// Kimlik işlemlerinin sonucu. Arayüz her durumu ayrı ele alır — özellikle
-/// [identityTaken], "zaten hesabın var, giriş yap" akışını tetikler.
+/// Kimlik işlemlerinin sonucu.
+///
+/// [success] ile [switched] ayrımı arayüz için kritiktir: ilkinde `uid`
+/// korunur (ekran kapanır, kullanıcı kaldığı yerden devam eder), ikincisinde
+/// DEĞİŞİR (profil, krediler ve RevenueCat kullanıcısı yeniden kurulmalı).
 enum AuthOutcome {
+  /// İşlem tamamlandı ve oturum sahibi DEĞİŞMEDİ — `uid` korundu.
+  ///
+  /// Sunucuda e-posta onayı kapalıysa (GoTrue `MAILER_AUTOCONFIRM`) e-posta
+  /// yolu da buraya düşer: adres anında bağlanır, kod ne üretilir ne
+  /// gönderilir. Kod ekranını açmak kullanıcıyı asla gelmeyecek bir e-postayı
+  /// beklemeye mahkûm ederdi.
   success,
 
-  /// İşlem KOD ADIMI OLMADAN tamamlandı. Sunucuda e-posta onayı kapalıysa
-  /// (GoTrue `MAILER_AUTOCONFIRM`) `updateUser(email:)` adresi anında bağlar;
-  /// kod ne üretilir ne gönderilir. Bu durumda kod ekranını açmak kullanıcıyı
-  /// asla gelmeyecek bir e-postayı beklemeye mahkûm eder.
-  completedWithoutCode,
+  /// Kimlik BAŞKA bir hesaba aitti ve o hesaba GİRİLDİ — `uid` değişti.
+  /// Çağıran uygulamayı yeniden önyüklemelidir.
+  switched,
 
-  /// Kullanıcı sağlayıcı ekranını kapattı — hata değil, sessizce geç.
+  /// Doğrulama kodu yola çıktı; kod adımı açılmalı.
+  codeSent,
+
+  /// Kullanıcı sağlayıcı ekranını kapattı ya da hesap değiştirmekten vazgeçti
+  /// — hata değil, sessizce geç.
   cancelled,
 
   /// Kimlik (Apple/Google hesabı ya da e-posta) BAŞKA bir kullanıcıya bağlı.
-  /// Bağlama akışında: kullanıcının zaten hesabı var → girişe yönlendir.
+  ///
+  /// Yalnız AÇIK bağlama akışında (yönetim ekranı) bir hatadır. Tek yollu
+  /// [AuthService.continueWithProvider] / [AuthService.continueWithEmail]
+  /// bunu kendi içinde girişe çevirir; arayüze hiç ulaşmaz.
   identityTaken,
-
-  /// Bu e-postayla kayıtlı hesap yok (yalnız giriş akışında).
-  noAccount,
 
   /// Kod yanlış ya da süresi dolmuş.
   invalidCode,
@@ -60,13 +71,14 @@ enum AuthOutcome {
 /// Sınıf dışında: eşleme saf mantıktır ve ağ olmadan sınanabilmelidir —
 /// yanlış eşleme kullanıcıyı çıkmaz bir ekranda bırakır (ör. "zaten hesabın
 /// var" yerine genel hata göstermek).
+///
+/// "Kayıtlı hesap yok" (`user_not_found`, `otp_disabled`, `signup_disabled`)
+/// için ayrı bir sonuç YOKTUR: giriş çağrıları artık yalnızca sunucu kimliğin
+/// kayıtlı olduğunu söyledikten SONRA yapılıyor, o yüzden bu kodlar ancak
+/// yapılandırma hatasında ya da yarışta görülür — ikisi de genel hata.
 AuthOutcome authOutcomeFor({String? code, String? statusCode}) {
   return switch (code) {
     'identity_already_exists' || 'email_exists' => AuthOutcome.identityTaken,
-    // shouldCreateUser:false iken kayıtsız adres bu kodlarla döner
-    'otp_disabled' ||
-    'user_not_found' ||
-    'signup_disabled' => AuthOutcome.noAccount,
     'otp_expired' => AuthOutcome.invalidCode,
     'over_email_send_rate_limit' ||
     'over_request_rate_limit' => AuthOutcome.rateLimited,
@@ -81,29 +93,6 @@ AuthOutcome authOutcomeFor({String? code, String? statusCode}) {
 /// amaç RFC uyumu değil, kullanıcıyı gereksiz bir tur beklemekten kurtarmak.
 bool isValidEmail(String value) =>
     RegExp(r'^[^@\s]+@[^@\s.]+\.[^@\s]+$').hasMatch(value.trim());
-
-/// Sağlayıcı girişinden dönen kullanıcı BU ÇAĞRIDA mı yaratıldı?
-///
-/// `signInWithIdToken`'ın e-posta yolundaki `shouldCreateUser: false`
-/// karşılığı YOKTUR: kimlik kayıtlı değilse Supabase sessizce yeni bir
-/// kullanıcı açar. "Zaten hesabım var" diyen kullanıcı böylece bomboş bir
-/// hesaba düşer ve cihazdaki anonim hesabına bir daha ulaşamaz.
-///
-/// Ölçüt SUNUCU zaman damgalarıdır; cihaz saati işin içine girmez. Yeni
-/// kullanıcıda `created_at` ile `last_sign_in_at` aynı ana düşer; mevcut
-/// kullanıcıda araya hesabın ömrü girer (anonim olarak doğup sonradan kimlik
-/// bağlamış kullanıcıda bile `created_at` eski kalır).
-///
-/// Belirsizlikte **false** döner: bu bayrak hesap silmeyi tetiklediği için
-/// şüphe hâlinde hiçbir şey yapmamak, gerçek bir hesabı silmekten iyidir.
-bool isFreshlySignedUpUser(User user) {
-  final lastSignIn = user.lastSignInAt;
-  if (lastSignIn == null) return false;
-  final created = DateTime.tryParse(user.createdAt);
-  final signedIn = DateTime.tryParse(lastSignIn);
-  if (created == null || signedIn == null) return false;
-  return signedIn.difference(created).abs() < const Duration(seconds: 10);
-}
 
 /// Adres değişikliği hâlâ onay bekliyor mu?
 ///
@@ -140,15 +129,20 @@ final authServiceProvider = Provider<AuthService>(
 
 /// Anonim kullanıcının kalıcı kimliğe yükseltilmesi ve mevcut hesaba giriş.
 ///
-/// **Yükseltme (link) ile giriş (signIn) aynı şey DEĞİLDİR:**
-/// - [linkProvider] / [verifyLinkEmailCode] mevcut oturumun `uid`'sini KORUR.
-///   Krediler, fal geçmişi ve RevenueCat `appUserID` eşlemesi yerinde kalır.
-///   Anonim kullanıcının hesabını "kaydetmesi" budur.
-/// - [signInWithProvider] / [verifySignInEmailCode] BAŞKA bir kullanıcıya
-///   geçer; `uid` DEĞİŞİR. Yeni cihazda mevcut hesaba dönmek içindir. Çağıran,
-///   geçişten önce mevcut anonim hesapta değer kalıp kalmadığını sormalı
-///   (bkz. [anonAccountValueProvider]) ve sonrasında uygulamayı yeniden
-///   önyüklemelidir (RevenueCat kullanıcısı dahil).
+/// **Kayıt ile giriş teknik olarak farklıdır ama kullanıcıya SORULMAZ.**
+/// Bir kimliğin kayıtlı olup olmadığını yalnızca sunucu bilir; kullanıcıyı
+/// kendini "yeni" ya da "geri dönen" diye sınıflandırmaya zorlamak, yanlış
+/// dalı seçtiğinde onu çıkmaza sokar. [continueWithProvider] ve
+/// [continueWithEmail] bu yüzden TEK yoldur: önce bağlamayı dener, kimlik
+/// başkasına aitse aynı jetonla o hesaba girer.
+/// - Bağlama başarılıysa `uid` KORUNUR ([AuthOutcome.success]): krediler,
+///   fal geçmişi ve RevenueCat `appUserID` eşlemesi yerinde kalır.
+/// - Giriş yapıldıysa `uid` DEĞİŞİR ([AuthOutcome.switched]): çağıran
+///   uygulamayı yeniden önyüklemelidir (RevenueCat kullanıcısı dahil).
+///
+/// [linkProvider] / [linkEmail] ise AÇIK bağlamadır — kullanıcı zaten kendi
+/// hesabındayken ikinci bir yöntem eklerken kullanılır ve asla hesap
+/// değiştirmez.
 class AuthService {
   AuthService(this._client);
 
@@ -179,18 +173,57 @@ class AuthService {
 
   // ------------------------------------------------------------ sağlayıcılar
 
-  /// Apple/Google kimliğini MEVCUT kullanıcıya bağlar — `uid` değişmez.
-  Future<AuthOutcome> linkProvider(AuthMethod method) =>
-      _runProvider(method, link: true);
-
-  /// Apple/Google kimliğiyle mevcut hesaba GİRER — `uid` değişir.
-  Future<AuthOutcome> signInWithProvider(AuthMethod method) =>
-      _runProvider(method, link: false);
-
-  Future<AuthOutcome> _runProvider(
+  /// **Tek yol.** Apple/Google kimliğini önce mevcut (anonim) hesaba bağlamayı
+  /// dener; kimlik başka bir hesaba aitse AYNI jetonla o hesaba girer.
+  ///
+  /// Kullanıcıya "kaydoluyor musun, giriyor musun" diye sorulmaz — sorunun
+  /// yanıtını yalnızca sunucu bilir. Sağlayıcı ekranı da tek kez açılır:
+  /// bağlama reddedildiğinde jeton hâlâ geçerlidir, ikinci bir Apple/Google
+  /// diyaloğu göstermek kullanıcıya aynı işi iki kez yaptırmak olurdu.
+  ///
+  /// [confirmSwitch] YALNIZCA hesap değiştirileceği kesinleştiğinde çağrılır:
+  /// bu cihazdaki anonim hesap ulaşılamaz hâle geleceği için kaybedilecek
+  /// değer varsa kullanıcı onaylamalıdır (bkz. [anonAccountValueProvider]).
+  /// Bağlama başarılı olduğunda kaybedilen bir şey yoktur, uyarı da çıkmaz.
+  Future<AuthOutcome> continueWithProvider(
     AuthMethod method, {
-    required bool link,
-  }) async {
+    required Future<bool> Function() confirmSwitch,
+  }) {
+    return _withProviderToken(method, (provider, token) async {
+      try {
+        await _linkToken(provider, token);
+        return AuthOutcome.success;
+      } on AuthException catch (e) {
+        // Saf eşleyici: günlüğe yazan `_mapAuthException` dıştaki yakalayıcıda
+        // zaten çalışacak, burada çağırmak aynı hatayı iki kez basardı.
+        if (authOutcomeFor(code: e.code, statusCode: e.statusCode) !=
+            AuthOutcome.identityTaken) {
+          rethrow;
+        }
+      }
+      // Sunucu "bu kimlik başkasına ait" dedi: kimliğin kayıtlı olduğu KESİN,
+      // dolayısıyla aşağıdaki giriş yeni hesap açamaz.
+      if (!await confirmSwitch()) return AuthOutcome.cancelled;
+      return _signInWithToken(provider, token);
+    });
+  }
+
+  /// Apple/Google kimliğini MEVCUT kullanıcıya bağlar — `uid` asla değişmez.
+  /// Yönetim ekranı için: kullanıcı kendi hesabına ikinci bir yöntem ekler,
+  /// kimlik başkasına aitse bu bir HATADIR ([AuthOutcome.identityTaken]).
+  Future<AuthOutcome> linkProvider(AuthMethod method) {
+    return _withProviderToken(method, (provider, token) async {
+      await _linkToken(provider, token);
+      return AuthOutcome.success;
+    });
+  }
+
+  /// Sağlayıcı jetonunu alır ve [action]'ı ortak hata eşlemesiyle çalıştırır.
+  Future<AuthOutcome> _withProviderToken(
+    AuthMethod method,
+    Future<AuthOutcome> Function(OAuthProvider provider, _ProviderToken token)
+    action,
+  ) async {
     assert(
       method != AuthMethod.email,
       'E-posta için ayrı kod akışı kullanılır',
@@ -198,7 +231,7 @@ class AuthService {
     try {
       // Bağlama mevcut oturum üzerinde çalışır; çıkış yapmış kullanıcıda
       // oturum yoktur ve `linkIdentityWithIdToken` 401 döner.
-      if (link) await _ensureSession();
+      await _ensureSession();
 
       final token = switch (method) {
         AuthMethod.apple => await _appleToken(),
@@ -208,33 +241,10 @@ class AuthService {
       // null = kullanıcı vazgeçti
       if (token == null) return AuthOutcome.cancelled;
 
-      final provider = method == AuthMethod.apple
-          ? OAuthProvider.apple
-          : OAuthProvider.google;
-
-      if (link) {
-        await _client.auth.linkIdentityWithIdToken(
-          provider: provider,
-          idToken: token.idToken,
-          accessToken: token.accessToken,
-          nonce: token.nonce,
-        );
-        // Yerel kullanıcı nesnesindeki kimlik listesi kendiliğinden
-        // tazelenmez; profil ve yönetim ekranı eski listeyi gösterirdi.
-        await _refreshUserQuietly();
-        return AuthOutcome.success;
-      }
-
-      // Girişte kimlik kayıtlı değilse sunucu YENİ hesap açar; geri dönebilmek
-      // için mevcut oturumun yenileme jetonu önceden alınır.
-      final previousRefreshToken = _client.auth.currentSession?.refreshToken;
-      await _client.auth.signInWithIdToken(
-        provider: provider,
-        idToken: token.idToken,
-        accessToken: token.accessToken,
-        nonce: token.nonce,
+      return await action(
+        method == AuthMethod.apple ? OAuthProvider.apple : OAuthProvider.google,
+        token,
       );
-      return await _undoAccidentalSignUp(previousRefreshToken);
     } on AuthException catch (e) {
       return _mapAuthException(e);
     } on SignInWithAppleAuthorizationException catch (e) {
@@ -251,65 +261,37 @@ class AuthService {
     }
   }
 
-  /// Sağlayıcı girişi yeni bir hesap AÇTIYSA onu geri alır.
-  ///
-  /// Kullanıcı "zaten hesabım var" dedi; kimlik kayıtlı değilse ona hesabı
-  /// olmadığını söylemek gerekir — boş bir hesaba yerleştirip "hoş geldin"
-  /// demek hem yanlış hem de cihazdaki anonim hesabı kurban eder.
-  ///
-  /// Sıra önemlidir: ÖNCE eski oturuma dönülür (kritik yol), silme sonra ve
-  /// en iyi çaba olarak yapılır. Tersi sırada silme başarılı olup geri dönüş
-  /// başarısız olsaydı kullanıcı oturumsuz kalırdı.
-  Future<AuthOutcome> _undoAccidentalSignUp(
-    String? previousRefreshToken,
-  ) async {
-    final session = _client.auth.currentSession;
-    final user = session?.user;
-    if (user == null) return AuthOutcome.success;
-    // Dönülecek oturum yoksa iptal etmek kullanıcıyı oturumsuz bırakır.
-    if (previousRefreshToken == null) return AuthOutcome.success;
-    if (!isFreshlySignedUpUser(user)) return AuthOutcome.success;
-    // İkinci kapı: gerçek bir hesabı ASLA silmemek için profil de boş olmalı.
-    // Yeni kullanıcıya `handle_new_user` tetikleyicisi satır açar, o yüzden
-    // ölçüt satırın varlığı değil, onboarding'in tamamlanmış olmasıdır.
-    if (!await _hasCompletedOnboarding(user.id)) {
-      final orphanToken = session!.accessToken;
-      try {
-        await _client.auth.setSession(previousRefreshToken);
-      } catch (e) {
-        debugPrint('önceki oturuma dönülemedi: $e');
-        return AuthOutcome.error;
-      }
-      try {
-        // Jeton açıkça geçilir: istemci artık eski kullanıcının oturumunda.
-        await _client.functions.invoke(
-          'delete-account',
-          headers: {'Authorization': 'Bearer $orphanToken'},
-        );
-      } catch (e) {
-        // Silinemezse yalnızca boş bir kayıt kalır — kullanıcı etkilenmez.
-        debugPrint('kazara açılan hesap silinemedi: $e');
-      }
-      return AuthOutcome.noAccount;
-    }
-    return AuthOutcome.success;
+  Future<void> _linkToken(OAuthProvider provider, _ProviderToken token) async {
+    await _client.auth.linkIdentityWithIdToken(
+      provider: provider,
+      idToken: token.idToken,
+      accessToken: token.accessToken,
+      nonce: token.nonce,
+    );
+    // Yerel kullanıcı nesnesindeki kimlik listesi kendiliğinden tazelenmez;
+    // profil ve yönetim ekranı eski listeyi gösterirdi.
+    await _refreshUserQuietly();
   }
 
-  /// Hesap gerçekten kullanılmış mı? Okunamıyorsa **true** döner: şüphede
-  /// hesabı "boş" saymak silmeye yol açardı.
-  Future<bool> _hasCompletedOnboarding(String userId) async {
-    try {
-      final row = await _client
-          .from('profiles')
-          .select('display_name')
-          .eq('id', userId)
-          .maybeSingle();
-      final name = row?['display_name'] as String?;
-      return name != null && name.trim().isNotEmpty;
-    } catch (e) {
-      debugPrint('profil kontrolü başarısız: $e');
-      return true;
-    }
+  /// Kayıtlı olduğu DOĞRULANMIŞ bir kimlikle giriş yapar.
+  ///
+  /// Hesabın gerçekten değişip değişmediği `uid` karşılaştırmasıyla ölçülür:
+  /// kimlik zaten bu kullanıcıya bağlıysa (yarış, çift dokunuş) giriş sessizce
+  /// aynı hesaba düşer ve uygulamayı boşuna yeniden önyüklememek gerekir.
+  Future<AuthOutcome> _signInWithToken(
+    OAuthProvider provider,
+    _ProviderToken token,
+  ) async {
+    final previousUid = currentUser?.id;
+    await _client.auth.signInWithIdToken(
+      provider: provider,
+      idToken: token.idToken,
+      accessToken: token.accessToken,
+      nonce: token.nonce,
+    );
+    return currentUser?.id == previousUid
+        ? AuthOutcome.success
+        : AuthOutcome.switched;
   }
 
   /// Bağlı bir giriş yöntemini hesaptan çıkarır.
@@ -444,88 +426,101 @@ class AuthService {
 
   // ----------------------------------------------------------------- e-posta
 
-  /// Mevcut (anonim) hesaba e-posta bağlamak için doğrulama kodu gönderir.
-  /// `uid` korunur. Supabase e-posta şablonunda `{{ .Token }}` bulunmalıdır;
-  /// yalnız `{{ .ConfirmationURL }}` varsa kullanıcıya kod ULAŞMAZ.
-  Future<AuthOutcome> sendLinkEmailCode(String email) async {
+  /// **Tek yol (e-posta).** Adresi önce mevcut hesaba bağlamayı dener; adres
+  /// başka bir hesaba aitse o hesaba giriş kodu gönderir.
+  ///
+  /// Kullanıcı iki durumun farkını görmez: aynı adresi bir kez yazar, aynı
+  /// ekranda aynı kodu girer. Hangi dalda olduğunu [verifyEmailCode] sunucu
+  /// durumundan türetir.
+  ///
+  /// Supabase e-posta şablonunda `{{ .Token }}` bulunmalıdır; yalnız
+  /// `{{ .ConfirmationURL }}` varsa kullanıcıya kod ULAŞMAZ.
+  Future<AuthOutcome> continueWithEmail(
+    String email, {
+    required Future<bool> Function() confirmSwitch,
+  }) async {
     final target = email.trim();
     try {
       await _ensureSession();
-      final res = await _client.auth.updateUser(UserAttributes(email: target));
-      return isEmailLinkSettled(res.user, target)
-          ? AuthOutcome.completedWithoutCode
-          : AuthOutcome.success;
-    } on AuthException catch (e) {
-      return _mapAuthException(e);
-    } catch (e) {
-      debugPrint('e-posta bağlama kodu hatası: $e');
-      return AuthOutcome.error;
-    }
-  }
-
-  /// Bağlama kodunu doğrular — `uid` korunur, hesap kalıcı olur.
-  ///
-  /// MEVCUT bir adresi değiştirmek, sunucuda `double_confirm_changes` açıkken
-  /// İKİ kod ister: biri yeni, biri eski adrese gider. İlk kod doğrulandığında
-  /// değişiklik hâlâ beklemededir — arayüz ikincisini istemezse kullanıcı
-  /// "tamamdır" sanır ve adres eski hâlinde kalır.
-  Future<AuthOutcome> verifyLinkEmailCode({
-    required String email,
-    required String code,
-  }) async {
-    final outcome = await _verifyEmail(
-      email: email,
-      code: code,
-      type: OtpType.emailChange,
-    );
-    if (outcome != AuthOutcome.success) return outcome;
-    return isEmailChangePending(currentUser)
-        ? AuthOutcome.needsSecondCode
-        : AuthOutcome.success;
-  }
-
-  /// Mevcut bir hesaba girmek için kod gönderir. `shouldCreateUser: false` —
-  /// kayıtlı olmayan adres yeni hesap AÇMAZ; kullanıcı yanlış adres girdiğinde
-  /// sessizce boş bir hesaba düşmek yerine net hata alır.
-  Future<AuthOutcome> sendSignInEmailCode(String email) async {
-    try {
+      try {
+        return await _linkEmail(target);
+      } on AuthException catch (e) {
+        if (authOutcomeFor(code: e.code, statusCode: e.statusCode) !=
+            AuthOutcome.identityTaken) {
+          rethrow;
+        }
+      }
+      // Adres kayıtlı: `shouldCreateUser: false` ile giriş kodu istenir, yani
+      // bu çağrı hiçbir koşulda yeni hesap açamaz.
+      if (!await confirmSwitch()) return AuthOutcome.cancelled;
       await _client.auth.signInWithOtp(
-        email: email.trim(),
+        email: target,
         shouldCreateUser: false,
       );
-      return AuthOutcome.success;
+      return AuthOutcome.codeSent;
     } on AuthException catch (e) {
       return _mapAuthException(e);
     } catch (e) {
-      debugPrint('e-posta giriş kodu hatası: $e');
+      debugPrint('e-posta akışı hatası: $e');
       return AuthOutcome.error;
     }
   }
 
-  /// Giriş kodunu doğrular — `uid` DEĞİŞİR, çağıran yeniden önyüklemeli.
-  Future<AuthOutcome> verifySignInEmailCode({
-    required String email,
-    required String code,
-  }) => _verifyEmail(email: email, code: code, type: OtpType.email);
+  /// Adresi MEVCUT hesaba bağlar/değiştirir — `uid` asla değişmez. Yönetim
+  /// ekranı için: adres başkasına aitse bu bir HATADIR, giriş önerilmez.
+  Future<AuthOutcome> linkEmail(String email) async {
+    try {
+      await _ensureSession();
+      return await _linkEmail(email.trim());
+    } on AuthException catch (e) {
+      return _mapAuthException(e);
+    } catch (e) {
+      debugPrint('e-posta bağlama hatası: $e');
+      return AuthOutcome.error;
+    }
+  }
 
-  Future<AuthOutcome> _verifyEmail({
+  /// `AuthException`'ı YUTMAZ: çağıran "kimlik başkasına ait" dalını kendisi
+  /// ele almalıdır (biri girişe çevirir, diğeri hata gösterir).
+  Future<AuthOutcome> _linkEmail(String target) async {
+    final res = await _client.auth.updateUser(UserAttributes(email: target));
+    return isEmailLinkSettled(res.user, target)
+        ? AuthOutcome.success
+        : AuthOutcome.codeSent;
+  }
+
+  /// Kodu doğrular.
+  ///
+  /// Kodun BAĞLAMA mı GİRİŞ mi olduğunu sunucu durumundan türetir — arayüzün
+  /// bunu hatırlamasına gerek yoktur. Bekleyen bir adres değişikliği varsa
+  /// (`new_email` dolu) kod o değişikliğe aittir; yoksa giriş kodudur.
+  ///
+  /// MEVCUT bir adresi değiştirmek, sunucuda `double_confirm_changes` açıkken
+  /// İKİ kod ister: biri yeni, biri ESKİ adrese gider. İlk kod doğrulandığında
+  /// değişiklik hâlâ beklemededir — arayüz ikincisini istemezse kullanıcı
+  /// "tamamdır" sanır ve adres eski hâlinde kalır.
+  Future<AuthOutcome> verifyEmailCode({
     required String email,
     required String code,
-    required OtpType type,
   }) async {
+    final isChange = isEmailChangePending(currentUser);
+    final previousUid = currentUser?.id;
     try {
       await _client.auth.verifyOTP(
         email: email.trim(),
         token: code.trim(),
-        type: type,
+        type: isChange ? OtpType.emailChange : OtpType.email,
       );
-      return AuthOutcome.success;
     } on AuthException catch (e) {
       return _mapAuthException(e);
     } catch (e) {
       debugPrint('kod doğrulama hatası: $e');
       return AuthOutcome.error;
     }
+    if (isEmailChangePending(currentUser)) return AuthOutcome.needsSecondCode;
+    return currentUser?.id == previousUid
+        ? AuthOutcome.success
+        : AuthOutcome.switched;
   }
 
   AuthOutcome _mapAuthException(AuthException e) {

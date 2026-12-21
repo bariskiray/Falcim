@@ -22,25 +22,22 @@ String _providerName(AppLocalizations l10n, String provider) =>
       _ => l10n.acctProviderEmail,
     };
 
-AuthMethod _methodFor(String provider) => switch (provider) {
-  'apple' => AuthMethod.apple,
-  'google' => AuthMethod.google,
-  _ => AuthMethod.email,
-};
-
-/// Ekranın üç işi vardır; [signIn] diğer ikisinden TEKNİK OLARAK FARKLIDIR:
-/// - [protect]: anonim hesabı kalıcı kimliğe bağlar, `uid` KORUNUR.
-/// - [manage]: korunmuş hesaba ikinci bir yöntem ekler ya da birini çıkarır;
-///   `uid` yine KORUNUR — bağlama mekaniği [protect] ile aynıdır.
-/// - [signIn]: mevcut bir hesaba geçer, `uid` DEĞİŞİR (yeni cihaz senaryosu).
-enum AccountMode { protect, signIn, manage }
+/// Ekranın iki BAĞLAMI vardır ve kullanıcı bunlar arasında seçim YAPMAZ:
+/// hangisinin açılacağını çağıran ekran bilir.
+///
+/// - [connect]: hesabı kalıcı bir kimliğe bağlar. Kimlik zaten kayıtlıysa akış
+///   kendiliğinden o hesaba GİRİŞE döner — "kaydolmak mı istiyorsun, giriş mi"
+///   sorusu hiç sorulmaz, çünkü yanıtı yalnızca sunucu bilir.
+/// - [manage]: korunmuş hesabın giriş yöntemlerini ekler/çıkarır. `uid` asla
+///   değişmez; burada bir kimlik başkasına aitse bu bir hatadır.
+enum AccountMode { connect, manage }
 
 enum _Step { providers, email, code }
 
 class AccountScreen extends ConsumerStatefulWidget {
-  const AccountScreen({super.key, this.initialMode = AccountMode.protect});
+  const AccountScreen({super.key, this.mode = AccountMode.connect});
 
-  final AccountMode initialMode;
+  final AccountMode mode;
 
   @override
   ConsumerState<AccountScreen> createState() => _AccountScreenState();
@@ -54,7 +51,6 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
   final _emailFocus = FocusNode();
   final _codeFocus = FocusNode();
 
-  late AccountMode _mode = widget.initialMode;
   _Step _step = _Step.providers;
   String _sentTo = '';
   bool _busy = false;
@@ -75,6 +71,13 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
 
   /// Kod adımı ikinci (eski adres) onayında mı?
   bool _secondCode = false;
+
+  /// Hesap değiştirme uyarısı bu ziyarette onaylandı mı? Kodu yeniden
+  /// göndermek aynı uyarıyı ikinci kez çıkarmamalı — kullanıcı kararını
+  /// verdi, her denemede yeniden sormak onu kararsız bırakır.
+  bool _switchConfirmed = false;
+
+  bool get _isManage => widget.mode == AccountMode.manage;
 
   @override
   void dispose() {
@@ -102,20 +105,10 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     focus?.requestFocus();
   }
 
-  bool get _isProtect => _mode == AccountMode.protect;
-  bool get _isManage => _mode == AccountMode.manage;
-
-  /// Kimlik BAĞLANIYOR mu (uid korunur), yoksa hesap DEĞİŞTİRİLİYOR mu?
-  /// Metinler moda göre üçe ayrılır ama mekanik yalnız bu ikiye.
-  bool get _links => _mode != AccountMode.signIn;
-
   // ------------------------------------------------------------- akış kontrol
 
   /// Sağlayıcı/kod işlemlerini ortak meşguliyet + hata sarmalayıcısıyla çalıştırır.
-  Future<void> _run(
-    Future<AuthOutcome> Function() action, {
-    required AuthMethod method,
-  }) async {
+  Future<void> _run(Future<AuthOutcome> Function() action) async {
     if (_busy) return;
     setState(() {
       _busy = true;
@@ -124,32 +117,25 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     final outcome = await action();
     if (!mounted) return;
     setState(() => _busy = false);
-    _handle(outcome, method);
+    _handle(outcome);
   }
 
-  void _handle(AuthOutcome outcome, AuthMethod method) {
+  void _handle(AuthOutcome outcome) {
     final l10n = context.l10n;
     switch (outcome) {
       case AuthOutcome.success:
-      case AuthOutcome.completedWithoutCode:
-        _onSuccess();
+        _onDone(switched: false);
+      case AuthOutcome.switched:
+        _onDone(switched: true);
+      case AuthOutcome.codeSent:
+        // Kod adımına geçişi çağıran yapar: hedef adresi orası bilir.
+        break;
       case AuthOutcome.cancelled:
         break; // kullanıcı vazgeçti — hata gösterme
       case AuthOutcome.identityTaken:
-        // Bağlama akışında bu "senin zaten hesabın var" demektir.
-        if (_isProtect) {
-          unawaited(_offerSignIn());
-        } else {
-          setState(() => _error = l10n.acctErrIdentityTaken);
-        }
-      case AuthOutcome.noAccount:
-        // Sağlayıcı yolunda "bu adres" demek anlamsız: kullanıcı adres
-        // yazmadı, Apple/Google hesabı seçti.
-        setState(
-          () => _error = method == AuthMethod.email
-              ? l10n.acctErrNoAccount
-              : l10n.acctErrNoProviderAccount,
-        );
+        // Tek yollu akışta buraya düşülmez (servis girişe çevirir); yalnızca
+        // yönetim ekranında, "bu kimlik başkasının" anlamında görünür.
+        setState(() => _error = l10n.acctErrIdentityTaken);
       case AuthOutcome.invalidCode:
         setState(() => _error = l10n.acctErrInvalidCode);
       case AuthOutcome.rateLimited:
@@ -164,15 +150,17 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     }
   }
 
-  void _onSuccess() {
+  /// [switched] = kimlik başka bir hesaba aitti ve o hesaba girildi: `uid`
+  /// değişti, profil/kredi/RevenueCat kullanıcısı baştan kurulmalı.
+  void _onDone({required bool switched}) {
     final l10n = context.l10n;
     // Kimlik doğrulandı: platformun parola yöneticisine "bu adresi kaydet"
     // diyebilmesi için otomatik doldurma bağlamı burada kapatılır.
     TextInput.finishAutofillContext();
-    final message = switch (_mode) {
-      AccountMode.protect => l10n.acctProtectSuccess,
-      AccountMode.signIn => l10n.acctSignInSuccess,
-      AccountMode.manage => l10n.acctManageSuccess,
+    final message = switch ((switched, _isManage)) {
+      (true, _) => l10n.acctSignInSuccess,
+      (false, true) => l10n.acctManageSuccess,
+      (false, false) => l10n.acctProtectSuccess,
     };
     ScaffoldMessenger.of(
       context,
@@ -189,18 +177,18 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
       return;
     }
 
-    if (_isProtect) {
-      // uid değişmedi; profil akışı zaten canlı — geri dön.
-      if (context.canPop()) {
-        context.pop();
-      } else {
-        context.go('/home');
-      }
+    if (switched) {
+      // uid DEĞİŞTİ: profil, krediler ve RevenueCat kullanıcısı yeniden
+      // kurulmalı. Splash bunların hepsini sırayla yapar.
+      context.go('/');
       return;
     }
-    // uid DEĞİŞTİ: profil, krediler ve RevenueCat kullanıcısı yeniden
-    // kurulmalı. Splash bunların hepsini sırayla yapar.
-    context.go('/');
+    // uid değişmedi; profil akışı zaten canlı — geri dön.
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go('/home');
+    }
   }
 
   /// İlk kod doğrulandı ama değişiklik hâlâ beklemede: ikinci kodu iste.
@@ -220,43 +208,14 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     _codeFocus.requestFocus();
   }
 
-  /// Bağlanmak istenen kimlik başka bir hesaba aitse: girişe davet et.
-  Future<void> _offerSignIn() async {
-    final l10n = context.l10n;
-    final goSignIn = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(l10n.acctSignInTitle),
-        content: Text(l10n.acctErrIdentityTaken),
-        actionsOverflowButtonSpacing: 8,
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(l10n.commonCancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(l10n.acctSignInTitle),
-          ),
-        ],
-      ),
-    );
-    if (goSignIn == true && mounted) _switchMode(AccountMode.signIn);
-  }
-
-  void _switchMode(AccountMode mode) {
-    setState(() {
-      _mode = mode;
-      _step = _Step.providers;
-      _error = null;
-      _codeController.clear();
-    });
-  }
-
-  /// Giriş akışı bu cihazdaki anonim hesabı ULAŞILAMAZ kılar. Kaybedilecek
-  /// bir şey varsa önce açıkça sor — kullanıcı kendi kredisini silmesin.
+  /// Başka bir hesaba geçmek bu cihazdaki anonim hesabı ULAŞILAMAZ kılar.
+  /// Kaybedilecek bir şey varsa önce açıkça sor.
+  ///
+  /// Servis bunu YALNIZCA kimliğin başka bir hesaba ait olduğu kesinleştikten
+  /// sonra çağırır: bağlama başarılı olduğunda kaybedilen bir şey yoktur ve
+  /// kullanıcı boşuna korkutulmaz.
   Future<bool> _confirmSwitch() async {
-    if (_links) return true;
+    if (_switchConfirmed) return true;
     final l10n = context.l10n;
     final AnonAccountValue value;
     try {
@@ -266,7 +225,10 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
       return mounted;
     }
     if (!mounted) return false;
-    if (!value.isWorthWarning) return true;
+    if (!value.isWorthWarning) {
+      _switchConfirmed = true;
+      return true;
+    }
 
     final confirmed = await showDialog<bool>(
       context: context,
@@ -287,18 +249,18 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
         ],
       ),
     );
+    if (confirmed == true) _switchConfirmed = true;
     return confirmed == true;
   }
 
   // ------------------------------------------------------------- eylemler
 
-  Future<void> _useProvider(AuthMethod method) async {
-    if (!await _confirmSwitch()) return;
+  Future<void> _useProvider(AuthMethod method) {
     final auth = ref.read(authServiceProvider);
-    await _run(
-      () =>
-          _links ? auth.linkProvider(method) : auth.signInWithProvider(method),
-      method: method,
+    return _run(
+      () => _isManage
+          ? auth.linkProvider(method)
+          : auth.continueWithProvider(method, confirmSwitch: _confirmSwitch),
     );
   }
 
@@ -308,36 +270,34 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
       _fail(context.l10n.acctErrEmailInvalid, _emailFocus);
       return;
     }
-    if (!resend && !await _confirmSwitch()) return;
-
     final auth = ref.read(authServiceProvider);
     if (_busy) return;
     // Hesapta zaten bir adres varsa bu bir DEĞİŞİKLİKTİR ve ikinci onay kodu
     // buraya gider. Gönderim anındaki adresi yakala.
-    _previousEmail = _links ? ref.read(linkedIdentityProvider).email : null;
+    _previousEmail = _isManage ? ref.read(linkedIdentityProvider).email : null;
     setState(() {
       _busy = true;
       _error = null;
     });
-    final outcome = await (_links
-        ? auth.sendLinkEmailCode(email)
-        : auth.sendSignInEmailCode(email));
+    final outcome = await (_isManage
+        ? auth.linkEmail(email)
+        : auth.continueWithEmail(email, confirmSwitch: _confirmSwitch));
     if (!mounted) return;
     setState(() => _busy = false);
 
-    // Sunucu onayı kapalıysa bağlama zaten bitmiştir — kod ekranı AÇILMAZ,
-    // yoksa kullanıcı hiç gelmeyecek bir e-postayı bekler.
-    if (outcome == AuthOutcome.success) {
+    // Sunucu onayı kapalıysa bağlama zaten bitmiştir (`success`) — kod ekranı
+    // AÇILMAZ, yoksa kullanıcı hiç gelmeyecek bir e-postayı bekler.
+    if (outcome == AuthOutcome.codeSent) {
       setState(() {
         _sentTo = email;
-        _step = _Step.code;
         _secondCode = false;
         _codeController.clear();
       });
+      if (!resend) _goTo(_Step.code);
       _startResendCooldown();
       return;
     }
-    _handle(outcome, AuthMethod.email);
+    _handle(outcome);
   }
 
   Future<void> _verifyCode() async {
@@ -347,12 +307,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
       return;
     }
     final auth = ref.read(authServiceProvider);
-    await _run(
-      () => _links
-          ? auth.verifyLinkEmailCode(email: _sentTo, code: code)
-          : auth.verifySignInEmailCode(email: _sentTo, code: code),
-      method: AuthMethod.email,
-    );
+    await _run(() => auth.verifyEmailCode(email: _sentTo, code: code));
   }
 
   // --------------------------------------------------------------- gezinme
@@ -430,18 +385,21 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     );
   }
 
-  /// Tek adımın tam ekran görünümü. Her adım ayrı sayfa olduğu için başlık
-  /// bloğu YALNIZCA ilk adımda durur; üç sayfada üst üste tekrarlamak itici
-  /// olurdu ve zaten AppBar başlığı bağlamı taşıyor.
+  /// Tek adımın tam ekran görünümü.
+  ///
+  /// Başlık bloğu YALNIZCA ilk adımda durur; üç sayfada üst üste tekrarlamak
+  /// itici olurdu. Sonraki adımlarda bağlamı AppBar başlığı taşır — o yüzden
+  /// başlık moda değil ADIMA göre değişir, kullanıcı nerede olduğunu bilir.
   Widget buildStep(_Step step) {
     final l10n = context.l10n;
     final first = step == _Step.providers;
     return Scaffold(
       appBar: AppBar(
-        title: Text(switch (_mode) {
-          AccountMode.protect => l10n.acctTitle,
-          AccountMode.signIn => l10n.acctSignInTitle,
-          AccountMode.manage => l10n.acctManageTitle,
+        title: Text(switch (step) {
+          _Step.providers when _isManage => l10n.acctManageTitle,
+          _Step.providers => l10n.acctTitle,
+          _Step.email => l10n.acctContinueEmail,
+          _Step.code => l10n.acctCodeTitle,
         }),
         // İlk adımda geri = ekranı kapat; sonrakilerde varsayılan davranış
         // zaten iç Navigator'ı bir adım geri alır.
@@ -458,31 +416,23 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
             children: [
               if (first) ...[
                 Icon(
-                  switch (_mode) {
-                    AccountMode.protect => Icons.lock_outline,
-                    AccountMode.signIn => Icons.login,
-                    AccountMode.manage => Icons.manage_accounts_outlined,
-                  },
+                  _isManage
+                      ? Icons.manage_accounts_outlined
+                      : Icons.lock_outline,
                   size: 44,
                   color: FalcimColors.gold,
                 ),
                 const SizedBox(height: 16),
                 Text(
-                  switch (_mode) {
-                    AccountMode.protect => l10n.acctProtectHeadline,
-                    AccountMode.signIn => l10n.acctSignInHeadline,
-                    AccountMode.manage => l10n.acctManageHeadline,
-                  },
+                  _isManage
+                      ? l10n.acctManageHeadline
+                      : l10n.acctConnectHeadline,
                   textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.headlineSmall,
                 ),
                 const SizedBox(height: 10),
                 Text(
-                  switch (_mode) {
-                    AccountMode.protect => l10n.acctProtectBody,
-                    AccountMode.signIn => l10n.acctSignInBody,
-                    AccountMode.manage => l10n.acctManageBody,
-                  },
+                  _isManage ? l10n.acctManageBody : l10n.acctConnectBody,
                   textAlign: TextAlign.center,
                   style: Theme.of(
                     context,
@@ -492,7 +442,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
               ],
               ...switch (step) {
                 _Step.providers when _isManage => _manageStep(l10n),
-                _Step.providers => _providerStep(l10n),
+                _Step.providers => _connectStep(l10n),
                 _Step.email => _emailStep(l10n),
                 _Step.code => _codeStep(l10n),
               },
@@ -592,7 +542,13 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     );
   }
 
-  List<Widget> _providerStep(AppLocalizations l10n) {
+  /// Hesabı kimliğe bağlama adımı — TEK karar: hangi yöntem.
+  ///
+  /// "Zaten hesabım var / yeni hesap açacağım" çatalı burada BİLEREK yok.
+  /// Kimliğin kayıtlı olup olmadığını kullanıcı bilemez; yanlış dalı seçmesi
+  /// onu ya boş bir hesaba ya da "hesap bulunamadı" hatasına düşürüyordu.
+  /// Artık iki durumu da aynı düğme çözüyor (bkz. [AuthService.continueWithProvider]).
+  List<Widget> _connectStep(AppLocalizations l10n) {
     return [
       // App Store 4.8: Google sunuluyorsa Apple da EŞ DEĞER görünürlükte
       // sunulmak zorunda — bu yüzden ilk sırada ve aynı boyutta.
@@ -606,19 +562,17 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
       ],
       _emailButton(l10n.acctContinueEmail),
       _errorText(),
-      const SizedBox(height: 24),
-      if (_busy) const Center(child: CircularProgressIndicator()),
-      Center(
-        child: TextButton(
-          onPressed: _busy
-              ? null
-              : () => _switchMode(
-                  _isProtect ? AccountMode.signIn : AccountMode.protect,
-                ),
-          child: Text(
-            _isProtect ? l10n.acctHaveAccount : l10n.acctProtectInstead,
-          ),
-        ),
+      const SizedBox(height: 20),
+      // Gösterge dipnotun YERİNE geçmez, ÜSTÜNE gelir: yer değiştirseydi
+      // sağlayıcı ekranı açılıp kapanırken metin zıplardı.
+      if (_busy) ...[
+        const Center(child: CircularProgressIndicator()),
+        const SizedBox(height: 20),
+      ],
+      Text(
+        l10n.acctNoPassword,
+        textAlign: TextAlign.center,
+        style: Theme.of(context).textTheme.bodySmall,
       ),
     ];
   }
@@ -745,7 +699,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
 
     // Başarıyı _handle'a bırakmak "yöntemin eklendi" mesajını gösterirdi.
     if (outcome != AuthOutcome.success) {
-      _handle(outcome, _methodFor(provider));
+      _handle(outcome);
       return;
     }
     ScaffoldMessenger.of(
@@ -814,6 +768,13 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
           labelText: l10n.acctCodeHint,
           counterText: '',
         ),
+        // Kod tamamlanır tamamlanmaz doğrula: altı hane girmiş kullanıcının
+        // "Doğrula"ya basmaktan başka niyeti yoktur ve SMS/e-posta otomatik
+        // doldurma alanı doldurduğunda tek dokunuş bile gerekmez. Düğme yine
+        // de duruyor — doğrulama başarısız olunca tekrar denemenin yolu o.
+        onChanged: (value) {
+          if (value.length == 6 && !_busy) _verifyCode();
+        },
         onSubmitted: (_) => _verifyCode(),
       ),
       _errorText(),

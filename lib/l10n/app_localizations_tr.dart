@@ -263,8 +263,7 @@ class AppLocalizationsTr extends AppLocalizations {
   String get capBadge1Credit => '1 kredi';
 
   @override
-  String get capNoCreditHint =>
-      'Premium için kredin yok. Gönderince kredi alabilirsin.';
+  String get capNoCreditHint => 'Premium sesli fal için 1 kredi gerekiyor.';
 
   @override
   String get capSendPremium => 'Premium Falımı Gönder 🔮';
@@ -806,24 +805,17 @@ class AppLocalizationsTr extends AppLocalizations {
   String get tarotPosRelationship => 'İlişkinin gidişatı';
 
   @override
-  String get acctTitle => 'Hesabını Koru';
+  String get acctTitle => 'Hesabın';
 
   @override
-  String get acctSignInTitle => 'Giriş Yap';
+  String get acctConnectHeadline => 'Falların bu telefonda kalmasın';
 
   @override
-  String get acctProtectHeadline => 'Falların ve kredilerin bu telefona bağlı';
+  String get acctConnectBody =>
+      'Hesabını kaydet; kredilerin ve fal geçmişin telefon değiştirsen de seninle gelsin. Hesabın zaten varsa aynı düğme seni içeri alır.';
 
   @override
-  String get acctProtectBody =>
-      'Hesabını korursan telefonunu değiştirdiğinde ya da uygulamayı yeniden kurduğunda kredilerin ve fal geçmişin seninle gelir. Şifre yok — tek dokunuş yeter.';
-
-  @override
-  String get acctSignInHeadline => 'Hesabına dön';
-
-  @override
-  String get acctSignInBody =>
-      'Daha önce koruduğun hesaba gir; kredilerin ve falların geri gelsin.';
+  String get acctNoPassword => 'Şifre yok, kayıt formu yok.';
 
   @override
   String get acctContinueApple => 'Apple ile devam et';
@@ -877,26 +869,15 @@ class AppLocalizationsTr extends AppLocalizations {
   String get acctHaveAccount => 'Zaten hesabım var';
 
   @override
-  String get acctProtectInstead => 'Yeni hesap koruyacağım';
-
-  @override
   String get acctProtectSuccess =>
-      'Hesabın korundu — falların artık sana bağlı.';
+      'Hesabın kaydedildi — falların artık sana bağlı.';
 
   @override
   String get acctSignInSuccess => 'Hoş geldin! Hesabına döndük.';
 
   @override
   String get acctErrIdentityTaken =>
-      'Bu hesap zaten kayıtlı. Giriş yaparak devam edebilirsin.';
-
-  @override
-  String get acctErrNoAccount =>
-      'Bu adresle kayıtlı bir hesap yok. Önce hesabını koru.';
-
-  @override
-  String get acctErrNoProviderAccount =>
-      'Bu hesapla açılmış bir Falcım hesabı yok. Yeni hesap koruyacaksan aşağıdan geç.';
+      'Bu yöntem başka bir Falcım hesabına bağlı.';
 
   @override
   String get acctErrInvalidCode => 'Kod yanlış ya da süresi dolmuş.';
@@ -912,25 +893,25 @@ class AppLocalizationsTr extends AppLocalizations {
   String get acctErrGeneric => 'Bir şeyler ters gitti, tekrar dene.';
 
   @override
-  String get acctSwitchWarnTitle => 'Bu cihazdaki hesap kaybolacak';
+  String get acctSwitchWarnTitle => 'Bu telefondaki hesap kaybolacak';
 
   @override
   String acctSwitchWarnBody(int credits, int fortunes) {
-    return 'Bu telefondaki korunmamış hesapta $credits kredi ve $fortunes fal var. Başka bir hesaba girersen bunlara bir daha ulaşamazsın.';
+    return 'Bu yöntem başka bir Falcım hesabına ait, o hesaba gireceğiz. Bu telefondaki kaydedilmemiş hesapta $credits kredi ve $fortunes fal var; bunlara bir daha ulaşamazsın.';
   }
 
   @override
   String get acctSwitchWarnConfirm => 'Yine de giriş yap';
 
   @override
-  String get acctCardProtectTitle => 'Hesabını Koru';
+  String get acctCardProtectTitle => 'Hesabını Kaydet';
 
   @override
   String get acctCardProtectSub =>
       'Kredilerin ve falların yalnızca bu telefonda';
 
   @override
-  String get acctCardProtectedTitle => 'Hesabın korunuyor';
+  String get acctCardProtectedTitle => 'Hesabın kayıtlı';
 
   @override
   String get acctCardProtectedSub => 'Falların ve kredilerin güvende';
@@ -943,14 +924,14 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get acctSignOutBody =>
-      'Hesabın korunuyor; aynı yöntemle istediğin zaman geri girebilirsin.';
+      'Hesabın kayıtlı; aynı yöntemle istediğin zaman geri girebilirsin.';
 
   @override
-  String get acctAfterPurchaseTitle => 'Kredilerini koruyalım mı?';
+  String get acctAfterPurchaseTitle => 'Kredilerini kaydedelim mi?';
 
   @override
   String get acctAfterPurchaseBody =>
-      'Satın aldığın krediler şu an yalnızca bu telefonda. Hesabını korursan telefon değiştirsen de seninle gelirler.';
+      'Satın aldığın krediler şu an yalnızca bu telefonda. Hesabını kaydedersen telefon değiştirsen de seninle gelirler.';
 
   @override
   String get acctLater => 'Sonra';

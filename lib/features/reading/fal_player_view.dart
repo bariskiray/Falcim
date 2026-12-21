@@ -39,6 +39,11 @@ class _FalPlayerViewState extends ConsumerState<FalPlayerView>
   bool _loadFailed = false;
   bool _speaking = false;
   int _activeSentence = -1;
+  /// Her CÜMLE DEĞİŞİMİNDE artar; altyazının AnimatedSwitcher anahtarıdır.
+  /// Anahtar doğrudan cümle indeksi olsaydı, geri sarma aynı cümleye
+  /// döndüğünde çıkış animasyonu hâlâ sürerken aynı anahtar yeniden girer ve
+  /// "Duplicate keys found" ile fal ekranı çökerdi.
+  int _sentenceEpoch = 0;
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
 
@@ -104,6 +109,7 @@ class _FalPlayerViewState extends ConsumerState<FalPlayerView>
     }
     if (idx != _activeSentence || pos != _position) {
       setState(() {
+        if (idx != _activeSentence) _sentenceEpoch++;
         _activeSentence = idx;
         _position = pos;
       });
@@ -171,7 +177,7 @@ class _FalPlayerViewState extends ConsumerState<FalPlayerView>
                         _activeSentence < fortune.sentences.length
                     ? fortune.sentences[_activeSentence].text
                     : l10n.playerStarting(falci?.name ?? l10n.readingYourFalci),
-                key: ValueKey(_activeSentence),
+                key: ValueKey(_sentenceEpoch),
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                   height: 1.45,

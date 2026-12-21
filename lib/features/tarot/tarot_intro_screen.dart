@@ -48,6 +48,8 @@ class _TarotIntroScreenState extends ConsumerState<TarotIntroScreen> {
     // reklamla kazanılmış bonus.
     final canUseStandard = profile?.hasFreeStandardFal ?? true;
     final effectivePremium = _premium || !canUseStandard;
+    // Premium seçili ama kredi yok → kart ritüeline hiç girme, paywall'a git.
+    final needsPurchase = effectivePremium && credits < 1;
 
     return Scaffold(
       appBar: AppBar(title: Text(l10n.tarotIntroTitle)),
@@ -233,9 +235,15 @@ class _TarotIntroScreenState extends ConsumerState<TarotIntroScreen> {
               ),
 
             const SizedBox(height: 20),
+            // Kredisiz premium açılım BAŞLATILMAZ: kullanıcı kartları çekip
+            // ritüeli tamamladıktan sonra sunucudan "kredin yok" almasın.
             FilledButton.icon(
               onPressed: () {
                 HapticFeedback.mediumImpact();
+                if (needsPurchase) {
+                  context.push('/paywall');
+                  return;
+                }
                 context.push(
                   '/tarot/draw',
                   extra: TarotDrawArgs(
@@ -246,8 +254,13 @@ class _TarotIntroScreenState extends ConsumerState<TarotIntroScreen> {
                   ),
                 );
               },
-              icon: const Icon(Icons.shuffle_rounded, size: 20),
-              label: Text(l10n.tarotStartDraw),
+              icon: Icon(
+                needsPurchase ? Icons.auto_awesome : Icons.shuffle_rounded,
+                size: 20,
+              ),
+              label: Text(
+                needsPurchase ? l10n.creditsGet : l10n.tarotStartDraw,
+              ),
             ),
             const SizedBox(height: 8),
             const EntertainmentDisclaimer(),

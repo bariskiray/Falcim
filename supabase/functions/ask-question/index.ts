@@ -45,25 +45,53 @@ Deno.serve(async (req) => {
   const locale = normalizeLocale(fortune.locale);
   const kind = (fortune.kind ?? "coffee") as "coffee" | "tarot";
   const freeLimit = premium ? FREE_QUESTIONS_PREMIUM : FREE_QUESTIONS_PLAIN;
-  const questionNo = (fortune.questions_used as number) + 1;
-  const needsCredit = fortune.questions_used >= freeLimit;
-  let paid = false;
+
+  // Soru numarasını ATOMİK sahiplen. Eskiden `questions_used` okunup iş
+  // bittikten sonra yazılıyordu; paralel istekler aynı numarayı alıp ücretsiz
+  // soru limitini aşabiliyordu.
+  const { data: claimed } = await db.rpc("claim_question", {
+    p_fortune: fortune_id,
+    p_user: userId,
+  });
+  const questionNo = typeof claimed === "number" ? claimed : null;
+  if (questionNo === null) return jsonResponse({ error: "fal bulunamadı" }, 404);
+
+  const spendRef = `${fortune_id}:q${questionNo}`;
+  const needsCredit = questionNo > freeLimit;
+  let released = false;
+
+  /** Sayacı geri alır; ödendiyse harcama satırını SİLEREK krediyi iade eder.
+   *  Satır silinmezse (reason, ref) tekil olduğu için aynı soru numarası bir
+   *  daha ödenemez ve kullanıcı o fal için kalıcı kilitlenirdi. */
+  const release = async () => {
+    if (released) return;
+    released = true;
+    const { error } = await db.rpc("release_question", {
+      p_fortune: fortune_id,
+      p_user: userId,
+      p_ref: spendRef,
+    });
+    if (error) console.error("release_question hatası:", error.message);
+  };
 
   try {
     // 1) Ücret: premium'da 3 soru dahil + kredi ile uzatma; düz falda 1 soru,
     //    ekstra soru yok (kredi ile uzatma yalnız premium'a özel).
     if (needsCredit) {
       if (!premium) {
+        await release();
         return jsonResponse({ error: "premium_required" }, 403);
       }
       const { data: spendOk } = await db.rpc("spend_credit", {
         p_user: userId,
         p_amount: 1,
         p_reason: "question",
-        p_ref: `${fortune_id}:q${questionNo}`,
+        p_ref: spendRef,
       });
-      if (spendOk !== true) return jsonResponse({ error: "no_credit" }, 402);
-      paid = true;
+      if (spendOk !== true) {
+        await release();
+        return jsonResponse({ error: "no_credit" }, 402);
+      }
     }
 
     // 2) Soru sesini indir → STT
@@ -175,10 +203,8 @@ Deno.serve(async (req) => {
         audio_path: answerAudioPath,
       },
     ]);
-    await db.from("fortunes").update({ questions_used: questionNo }).eq(
-      "id",
-      fortune_id,
-    );
+    // `questions_used` claim_question sırasında zaten arttı — burada güncelleme
+    // yok. Başarısızlık yolunda release_question geri alır.
 
     // Path döndürülür; istemci kendi oturumuyla imzalar (fal sesiyle tutarlı;
     // sunucu-imzalı URL lokalde iç kong:8000 hostname'i üretir).
@@ -192,14 +218,7 @@ Deno.serve(async (req) => {
     });
   } catch (err) {
     console.error("ask-question hata:", err);
-    if (paid) {
-      await db.rpc("grant_credit", {
-        p_user: userId,
-        p_amount: 1,
-        p_reason: "refund",
-        p_ref: `${fortune_id}:q${questionNo}`,
-      });
-    }
+    await release();
     return jsonResponse({ error: "internal" }, 500);
   }
 });

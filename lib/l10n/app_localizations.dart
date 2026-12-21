@@ -587,7 +587,7 @@ abstract class AppLocalizations {
   /// No description provided for @capNoCreditHint.
   ///
   /// In en, this message translates to:
-  /// **'No credit for premium. You can get credits after you send.'**
+  /// **'A premium voiced reading needs 1 credit.'**
   String get capNoCreditHint;
 
   /// No description provided for @capSendPremium.
@@ -1517,38 +1517,26 @@ abstract class AppLocalizations {
   /// No description provided for @acctTitle.
   ///
   /// In en, this message translates to:
-  /// **'Protect Your Account'**
+  /// **'Your Account'**
   String get acctTitle;
 
-  /// No description provided for @acctSignInTitle.
+  /// No description provided for @acctConnectHeadline.
   ///
   /// In en, this message translates to:
-  /// **'Sign In'**
-  String get acctSignInTitle;
+  /// **'Don\'t leave your readings on this phone'**
+  String get acctConnectHeadline;
 
-  /// No description provided for @acctProtectHeadline.
+  /// No description provided for @acctConnectBody.
   ///
   /// In en, this message translates to:
-  /// **'Your readings and credits live on this phone only'**
-  String get acctProtectHeadline;
+  /// **'Save your account so your credits and reading history follow you to a new phone. Already have an account? The same button takes you straight in.'**
+  String get acctConnectBody;
 
-  /// No description provided for @acctProtectBody.
+  /// No description provided for @acctNoPassword.
   ///
   /// In en, this message translates to:
-  /// **'Protect your account and your credits and reading history follow you when you change phones or reinstall the app. No password — one tap is enough.'**
-  String get acctProtectBody;
-
-  /// No description provided for @acctSignInHeadline.
-  ///
-  /// In en, this message translates to:
-  /// **'Back to your account'**
-  String get acctSignInHeadline;
-
-  /// No description provided for @acctSignInBody.
-  ///
-  /// In en, this message translates to:
-  /// **'Sign in to the account you protected earlier and get your credits and readings back.'**
-  String get acctSignInBody;
+  /// **'No password, no sign-up form.'**
+  String get acctNoPassword;
 
   /// No description provided for @acctContinueApple.
   ///
@@ -1640,16 +1628,10 @@ abstract class AppLocalizations {
   /// **'I already have an account'**
   String get acctHaveAccount;
 
-  /// No description provided for @acctProtectInstead.
-  ///
-  /// In en, this message translates to:
-  /// **'I\'ll protect a new account'**
-  String get acctProtectInstead;
-
   /// No description provided for @acctProtectSuccess.
   ///
   /// In en, this message translates to:
-  /// **'Your account is protected — your readings are yours now.'**
+  /// **'Your account is saved — your readings are yours now.'**
   String get acctProtectSuccess;
 
   /// No description provided for @acctSignInSuccess.
@@ -1661,20 +1643,8 @@ abstract class AppLocalizations {
   /// No description provided for @acctErrIdentityTaken.
   ///
   /// In en, this message translates to:
-  /// **'This account already exists. Sign in to continue.'**
+  /// **'This method is linked to another Falcım account.'**
   String get acctErrIdentityTaken;
-
-  /// No description provided for @acctErrNoAccount.
-  ///
-  /// In en, this message translates to:
-  /// **'No account is registered with this address. Protect your account first.'**
-  String get acctErrNoAccount;
-
-  /// No description provided for @acctErrNoProviderAccount.
-  ///
-  /// In en, this message translates to:
-  /// **'No Falcım account was created with this login. Switch below to protect a new account.'**
-  String get acctErrNoProviderAccount;
 
   /// No description provided for @acctErrInvalidCode.
   ///
@@ -1703,13 +1673,13 @@ abstract class AppLocalizations {
   /// No description provided for @acctSwitchWarnTitle.
   ///
   /// In en, this message translates to:
-  /// **'This device\'s account will be lost'**
+  /// **'This phone\'s account will be lost'**
   String get acctSwitchWarnTitle;
 
   /// No description provided for @acctSwitchWarnBody.
   ///
   /// In en, this message translates to:
-  /// **'The unprotected account on this phone has {credits} credits and {fortunes} readings. If you sign in to another account, you will never reach them again.'**
+  /// **'This method belongs to another Falcım account and we\'ll sign you into it. The unsaved account on this phone has {credits} credits and {fortunes} readings; you will never reach them again.'**
   String acctSwitchWarnBody(int credits, int fortunes);
 
   /// No description provided for @acctSwitchWarnConfirm.
@@ -1721,7 +1691,7 @@ abstract class AppLocalizations {
   /// No description provided for @acctCardProtectTitle.
   ///
   /// In en, this message translates to:
-  /// **'Protect Your Account'**
+  /// **'Save Your Account'**
   String get acctCardProtectTitle;
 
   /// No description provided for @acctCardProtectSub.
@@ -1733,7 +1703,7 @@ abstract class AppLocalizations {
   /// No description provided for @acctCardProtectedTitle.
   ///
   /// In en, this message translates to:
-  /// **'Your account is protected'**
+  /// **'Your account is saved'**
   String get acctCardProtectedTitle;
 
   /// No description provided for @acctCardProtectedSub.
@@ -1757,19 +1727,19 @@ abstract class AppLocalizations {
   /// No description provided for @acctSignOutBody.
   ///
   /// In en, this message translates to:
-  /// **'Your account is protected; you can sign back in with the same method any time.'**
+  /// **'Your account is saved; you can sign back in with the same method any time.'**
   String get acctSignOutBody;
 
   /// No description provided for @acctAfterPurchaseTitle.
   ///
   /// In en, this message translates to:
-  /// **'Shall we protect your credits?'**
+  /// **'Shall we save your credits?'**
   String get acctAfterPurchaseTitle;
 
   /// No description provided for @acctAfterPurchaseBody.
   ///
   /// In en, this message translates to:
-  /// **'The credits you just bought live only on this phone. Protect your account and they follow you to a new phone.'**
+  /// **'The credits you just bought live only on this phone. Save your account and they follow you to a new phone.'**
   String get acctAfterPurchaseBody;
 
   /// No description provided for @acctLater.

@@ -14,7 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 /// değiştirilir.
 Future<void> pumpAccount(
   WidgetTester tester, {
-  AccountMode mode = AccountMode.protect,
+  AccountMode mode = AccountMode.connect,
   Set<String>? linked,
   String? email,
 }) async {
@@ -32,7 +32,7 @@ Future<void> pumpAccount(
         locale: const Locale('tr'),
         supportedLocales: AppLocalizations.supportedLocales,
         localizationsDelegates: AppLocalizations.localizationsDelegates,
-        home: AccountScreen(initialMode: mode),
+        home: AccountScreen(mode: mode),
       ),
     ),
   );
@@ -40,29 +40,42 @@ Future<void> pumpAccount(
 }
 
 void main() {
-  testWidgets('koruma modunda amaç metni ve e-posta yolu görünür', (
+  testWidgets('bağlama adımında amaç metni ve e-posta yolu görünür', (
     tester,
   ) async {
     await pumpAccount(tester);
-    expect(
-      find.text('Falların ve kredilerin bu telefona bağlı'),
-      findsOneWidget,
-    );
+    expect(find.text('Falların bu telefonda kalmasın'), findsOneWidget);
     // Apple/Google yapılandırılmadığında düğmeleri GİZLENİR; e-posta her
     // koşulda kalan yedek yoldur (AuthConfig zarif düşüş).
     expect(find.text('E-posta ile devam et'), findsOneWidget);
-    expect(find.text('Zaten hesabım var'), findsOneWidget);
   });
 
-  testWidgets('giriş moduna geçilince başlık ve gerekçe değişir', (
+  testWidgets('kullanıcıya "kayıt mı, giriş mi" DİYE SORULMAZ', (tester) async {
+    // Bir kimliğin kayıtlı olup olmadığını yalnızca sunucu bilir. Kullanıcıyı
+    // kendini sınıflandırmaya zorlamak, yanlış dalı seçtiğinde onu ya boş bir
+    // hesaba ya da "hesap bulunamadı" hatasına düşürüyordu; artık iki durumu
+    // da aynı düğme çözüyor. Bu çatal geri gelirse test kırılsın.
+    await pumpAccount(tester);
+    expect(find.text('Zaten hesabım var'), findsNothing);
+    expect(find.text('Yeni hesap koruyacağım'), findsNothing);
+    expect(find.text('Giriş Yap'), findsNothing);
+    // Ekranda tek karar kalmalı: hangi yöntem.
+    expect(find.byType(TextButton), findsNothing);
+  });
+
+  testWidgets('başlık ADIMA göre değişir — kullanıcı nerede olduğunu bilir', (
     tester,
   ) async {
+    // Başlık bloğu yalnız ilk adımda duruyor; sonraki adımlarda bağlamı
+    // taşıyan tek şey AppBar başlığıdır.
     await pumpAccount(tester);
-    await tester.tap(find.text('Zaten hesabım var'));
-    await tester.pumpAndSettle();
+    expect(find.text('Hesabın'), findsOneWidget);
 
-    expect(find.text('Hesabına dön'), findsOneWidget);
-    expect(find.text('Yeni hesap koruyacağım'), findsOneWidget);
+    await tester.tap(find.text('E-posta ile devam et'));
+    await tester.pumpAndSettle();
+    // Düğme metni artık başlıkta: alan adı + başlık aynı anda görünür.
+    expect(find.text('E-posta ile devam et'), findsOneWidget);
+    expect(find.text('Hesabın'), findsNothing);
   });
 
   testWidgets('geçersiz e-posta sunucuya gitmeden uyarı üretir', (

@@ -67,13 +67,13 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     _ => _consentAccepted && !_saving,
   };
 
-  /// Giriş ekranına götürür ve dönüşte adı ön doldurur.
+  /// Hesap ekranına götürür ve dönüşte adı ön doldurur.
   ///
-  /// Kullanıcı Apple ile giriş denediyse ve o kimlikle hesabı yoksa buraya
-  /// geri döner. Apple adı YALNIZCA o ilk yetkilendirmede verilir; burada
-  /// kullanılmazsa bir daha elde edilemez.
+  /// Kullanıcı Apple ile bağlandıysa ve o kimliğin hesabı yoksa hesap bu
+  /// cihazda kaydedilir ve buraya geri döner. Apple adı YALNIZCA o ilk
+  /// yetkilendirmede verilir; burada kullanılmazsa bir daha elde edilemez.
   Future<void> _openSignIn() async {
-    await context.push('/account?mode=signin');
+    await context.push('/account');
     if (!mounted) return;
     final suggested = ref.read(authServiceProvider).suggestedFullName;
     if (suggested == null || _nameController.text.trim().isNotEmpty) return;

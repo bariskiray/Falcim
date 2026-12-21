@@ -140,12 +140,16 @@ class Fortune {
 
   factory Fortune.fromJson(Map<String, dynamic> json) {
     final falJson = json['fal_json'] as Map<String, dynamic>?;
-    final cards =
-        (json['cards'] as List?)
-            ?.map((e) => DrawnCard.fromJson(e as Map<String, dynamic>))
-            .toList() ??
-        const <DrawnCard>[];
-    cards.sort((a, b) => a.pos.compareTo(b.pos));
+    // Kahve falında `cards` NULL gelir; sabit boş liste değiştirilemez olduğu
+    // için sıralama YALNIZCA gerçekten kart varken yapılır. (`const []` üzerinde
+    // sort(), liste boş olsa bile koşulsuz UnsupportedError atar.)
+    final rawCards = json['cards'] as List?;
+    final cards = rawCards == null
+        ? const <DrawnCard>[]
+        : (rawCards
+              .map((e) => DrawnCard.fromJson(e as Map<String, dynamic>))
+              .toList()
+          ..sort((a, b) => a.pos.compareTo(b.pos)));
     return Fortune(
       id: json['id'] as String,
       falciId: json['falci_id'] as String,
